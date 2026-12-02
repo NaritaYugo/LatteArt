@@ -7,9 +7,21 @@ public class MpmManager : MonoBehaviour
     [SerializeField] private ComputeShader cs;
     [SerializeField] private Mesh mesh;
     [SerializeField] private Material mat;
+    [Header("Simulation Size")]
     [SerializeField] private int m_NumParticles = 10000;
     [SerializeField] private float m_AreaSize = 1f;
     [SerializeField] private int m_Resolution = 32;
+    [SerializeField] private int m_Substeps = 50;
+    [Header("Behaviour")]
+    [SerializeField] private float m_ParticleMass = 0.1f;
+    [SerializeField] private float m_ParticleVolume = 0.1f;
+    [SerializeField] private float m_BulkModulus = 20f;
+    [SerializeField] private float m_ShearModulus = 5.0f;
+    [SerializeField] private float m_YieldStress = 0.5f;
+    [SerializeField] private float m_PlasticViscosity = 0.25f;
+    [Header("Interaction")]
+    [SerializeField] private float m_MouseSensitivity = 20f;
+    [SerializeField] private float m_MouseRadius = 0.5f;
 
     public struct Particle{
         public Vector3 position;
@@ -47,13 +59,14 @@ public class MpmManager : MonoBehaviour
         cs.SetInt("_GridNodes", m_Resolution + 3);
         cs.SetFloat("_Dx", m_AreaSize / m_Resolution);
         cs.SetFloat("_AreaSize", m_AreaSize);
-        cs.SetFloat("_ParticleMass", 0.1f);
-        cs.SetFloat("_ParticleVolume", 0.1f);
-        cs.SetFloat("_Dt", 0.001f);
-        cs.SetFloat("_BulkModulus", 20f);
-        cs.SetFloat("_ShearModulus", 5.0f);
-        cs.SetFloat("_YieldStress", 0.5f);
-        cs.SetFloat("_PlasticViscosity", 0.25f);
+        cs.SetFloat("_ParticleMass", m_ParticleMass);
+        cs.SetFloat("_ParticleVolume", m_ParticleVolume);
+        cs.SetFloat("_BulkModulus", m_BulkModulus);
+        cs.SetFloat("_ShearModulus", m_ShearModulus);
+        cs.SetFloat("_YieldStress", m_YieldStress);
+        cs.SetFloat("_PlasticViscosity", m_PlasticViscosity);
+        cs.SetFloat("_MouseSensitivity", m_MouseSensitivity);
+        cs.SetFloat("_MouseRadius", m_MouseRadius);
     }
 
     RenderTexture CreateRT(RenderTextureFormat renderTextureFormat)
@@ -76,9 +89,9 @@ public class MpmManager : MonoBehaviour
         Particle[] data = new Particle[m_NumParticles];
         for (int i = 0; i < m_NumParticles; i++)
         {
-            float randX = Random.Range(0.2f, 0.8f) * m_AreaSize;
-            float randY = Random.Range(0.1f, 0.7f) * m_AreaSize;
-            float randZ = Random.Range(0.2f, 0.8f) * m_AreaSize;
+            float randX = Random.Range(0.1f, 0.8f) * m_AreaSize;
+            float randY = Random.Range(0.1f, 0.8f) * m_AreaSize;
+            float randZ = Random.Range(0.1f, 0.8f) * m_AreaSize;
             data[i].position = new Vector3(randX, randY, randZ);
             data[i].velocity = Random.insideUnitSphere;
             data[i].F1 = new Vector3(1, 0, 0);
@@ -134,7 +147,9 @@ public class MpmManager : MonoBehaviour
         cs.SetFloats("_MouseUV", mousePos.x, mousePos.y);
         cs.SetFloats("_MouseVelocity", mouseVel.x, mouseVel.y);
 
-        for (int i = 0; i < 10; ++i)
+        cs.SetFloat("_Dt", Time.deltaTime / m_Substeps);
+
+        for (int i = 0; i < m_Substeps; ++i)
         {
             SetScaledTextures(ClearGrid);
             RunGrid(ClearGrid);

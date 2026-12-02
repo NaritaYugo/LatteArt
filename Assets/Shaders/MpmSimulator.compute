@@ -23,6 +23,8 @@ float _BulkModulus; // 体積弾性率
 float _ShearModulus; // せん断弾性率
 float _YieldStress; // 降伏応力
 float _PlasticViscosity; // 降伏後の塑性係数
+float _MouseSensitivity;
+float _MouseRadius;
 int _NumParticles;
 int _GridNodes;
 float _Dx;
@@ -75,6 +77,7 @@ void P2G (uint3 id : SV_DispatchThreadID)
     float P = _BulkModulus * (1 - J); // 体積
     float3x3 sigma = -P * IDENTITY + p.S; // 応力テンソル
     float3x3 A = _ParticleMass * p.C - 4 * _Dt / (_Dx * _Dx) * V * sigma; // 力積
+    A *= 0.98; // 爆発を防止
 
     // 二次B-Spline補間
     float3 floatPos = p.position / _Dx + 1;
@@ -121,11 +124,9 @@ void UpdateGrid (uint3 id : SV_DispatchThreadID)
     vel.y += GRAVITY * _Dt;
 
     float3 position = (float3(id) - 1) * _Dx;
-
     float r = length(_MouseUV - position.xy);
-    float rMax = 0.5;
-    float drugWeight = pow(max(0, 1 - r*r / (rMax*rMax)), 2);
-    vel.xy += (1 - exp(-20 * drugWeight * _Dt)) * (_MouseVelocity - position.xy);
+    float drugWeight = pow(max(0, 1 - r*r / (_MouseRadius*_MouseRadius)), 2);
+    vel.xy += (1 - exp(-_MouseSensitivity * drugWeight * _Dt)) * (_MouseVelocity - position.xy);
 
     if (id.x <= 1) vel.x = max(vel.x, 0);
     if (id.x >= _GridNodes - 2) vel.x = min(vel.x, 0);
