@@ -2,25 +2,15 @@ Shader "Custom/ParticleRender"
 {
     Properties
     {
-        _FastColor("Fast Particle Color", Color) = (1.0, 0.0, 0.5, 1.0)
-        _SlowColor("Slow Particle Color", Color) = (1.0, 0.7, 0.0, 1.0)
-        _Intensity("Light Intensity", Float) = 30.0
-        // 色の変化のしやすさを決めるパラメータ
-        _SpeedSharpness("Ease of Color Change by Speed", Float) = 0.5
         _Scale("Particle Scale", Range(0.0, 1.0)) = 0.04
     }
 
     SubShader
     {
         Tags {
-            "RenderType" = "Transparent" // アルファが1でない場合に透過させる
-            "Queue" = "Transparent"      // 透明なオブジェクトを描画するタイミングで描画
+            "RenderType" = "Opaque"
             "RenderPipeline" = "UniversalPipeline"
         }
-
-        Blend One One // 加算合成
-        ZWrite Off    // 深度を計算しない; 透明オブジェクトのちらつきを防ぐため
-        Cull Off      // 背面を描画しない設定を無効にする(=背面も描画する)
 
         Pass
         {
@@ -31,10 +21,11 @@ Shader "Custom/ParticleRender"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
 
-            struct Particle
-            {
+            struct Particle{
                 float3 position;
                 float3 velocity;
+                float3x3 C;
+                float3x3 F;
             };
 
             // 頂点シェーダーへの入力
@@ -48,7 +39,7 @@ Shader "Custom/ParticleRender"
             struct Varyings
             {
                 float4 position : SV_POSITION;
-                float4 color : COLOR;
+                float2 uv : TEXCOORD0;
             };
 
             // 粒子の位置・速度データの受け取り
@@ -74,11 +65,7 @@ Shader "Custom/ParticleRender"
                 // ワールド座標->スクリーン座標
                 OUT.position = TransformWorldToHClip(worldPos);
 
-                // 速い粒子と遅い粒子で色を変える例
-                // 速いほどFastColorに漸近する
-                float speed = length(p.velocity);
-                float t = 1.0 - exp(-speed * _SpeedSharpness);
-                OUT.color = lerp(_SlowColor, _FastColor, t);
+                OUT.uv = IN.positionOS.xy + 0.5;
 
                 return OUT;
             }
@@ -86,7 +73,10 @@ Shader "Custom/ParticleRender"
 
             half4 frag(Varyings IN) : SV_Target
             {
-                return half4(IN.color.xyz * _Intensity, 1.0);
+                float r = length(IN.uv - float2(0.5, 0.5));
+                if (r > 0.5) discard;
+
+                return half4(1, 1, 1, 1);
             }
             
             ENDHLSL
