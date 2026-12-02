@@ -1,6 +1,6 @@
 #define GRAVITY -9.81
 #define IDENTITY float3x3(1,0,0, 0,1,0, 0,0,1)
-#define ATOMICSCALE 10000
+#define ATOMICSCALE 100000
 
 #pragma kernel ClearGrid
 #pragma kernel P2G
@@ -10,17 +10,24 @@
 struct Particle{
     float3 position;
     float3 velocity;
-    float3x3 C;
-    float3x3 F;
+    float3x3 C; // 速度勾配
+    float3x3 F; // 変形勾配
+    float3x3 S; // 応力
 };
 
 float _ParticleMass;
 float _ParticleVolume;
-float _DeltaTime;
+float _Dt;
 float _AreaSize;
+float _BulkModulus; // 体積弾性率
+float _ShearModulus; // せん断弾性率
+float _YieldStress; // 降伏応力
+float _PlasticViscosity; // 降伏後の塑性係数
 int _NumParticles;
 int _GridNodes;
 float _Dx;
+float2 _MouseUV;
+float2 _MouseVelocity;
 
 RWStructuredBuffer<Particle> _Particles;
 RWTexture3D<int> _ScaledMomentumX, _ScaledMomentumY, _ScaledMomentumZ, _ScaledMass;
@@ -30,6 +37,19 @@ inline void BSplineWeight(float3 f, out float3 w[3]) {
     w[0] = 0.5 * (1.5 - f) * (1.5 - f);
     w[1] = 0.75 - (f - 1) * (f - 1);
     w[2] = 0.5 * (f - 0.5) * (f - 0.5);
+}
+
+inline float Trace(float3x3 A) {
+    return A[0][0] + A[1][1] + A[2][2];
+}
+
+inline float SquareSum(float3x3 A) {
+    float sum = 0;
+    for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j) {
+        sum += A[i][j] * A[i][j];
+    }
+    return sum;
 }
 
 [numthreads(8,8,8)]
@@ -52,10 +72,9 @@ void P2G (uint3 id : SV_DispatchThreadID)
     float J = determinant(p.F); //体積変化率
     float V = J * _ParticleVolume; // 体積
     float rho = _ParticleMass / J / _ParticleVolume; // 密度
-    float K = 20; // 体積弾性率
-    float P = K * (1 - J); // 体積
-    float3x3 sigma = -P * IDENTITY; // 応力テンソル
-    float3x3 A = _ParticleMass * p.C - 4 * _DeltaTime / (_Dx * _Dx) * V * sigma; // 力積
+    float P = _BulkModulus * (1 - J); // 体積
+    float3x3 sigma = -P * IDENTITY + p.S; // 応力テンソル
+    float3x3 A = _ParticleMass * p.C - 4 * _Dt / (_Dx * _Dx) * V * sigma; // 力積
 
     // 二次B-Spline補間
     float3 floatPos = p.position / _Dx + 1;
@@ -99,7 +118,14 @@ void UpdateGrid (uint3 id : SV_DispatchThreadID)
 
     float3 vel = (float3)scaledMom / (float)scaledMass;
 
-    vel.y += GRAVITY * _DeltaTime;
+    vel.y += GRAVITY * _Dt;
+
+    float3 position = (float3(id) - 1) * _Dx;
+
+    float r = length(_MouseUV - position.xy);
+    float rMax = 0.5;
+    float drugWeight = pow(max(0, 1 - r*r / (rMax*rMax)), 2);
+    vel.xy += (1 - exp(-20 * drugWeight * _Dt)) * (_MouseVelocity - position.xy);
 
     if (id.x <= 1) vel.x = max(vel.x, 0);
     if (id.x >= _GridNodes - 2) vel.x = min(vel.x, 0);
@@ -145,11 +171,26 @@ void G2P (uint3 id : SV_DispatchThreadID)
         }
     }
     p.C = 4 / (_Dx * _Dx) * C;
-    p.F = mul(IDENTITY + _DeltaTime * p.C, p.F);
-    // TODO:塑性変形
+    p.F = mul(IDENTITY + _Dt * p.C, p.F);
+
+    float3x3 D = (p.C + transpose(p.C)) * 0.5 - Trace(p.C) / 3 * IDENTITY; // 変形成分
+    float3x3 W = (p.C - transpose(p.C)) * 0.5; // 回転成分
+
+    // 弾性だけの場合の仮の応力
+    float3x3 STrial = p.S + _Dt * (2 * _ShearModulus * D + mul(W, p.S) - mul(p.S, W));
+    float sTrial = sqrt(SquareSum(STrial) * 0.5);
+
+    // 降伏判定
+    if (sTrial <= _YieldStress) {
+        p.S = STrial;
+    } else {
+        float relief = (sTrial - _YieldStress) / (1 + _ShearModulus * _Dt / _PlasticViscosity);
+        p.S = (_YieldStress + relief) * STrial / sTrial;
+    }
+
 
     p.velocity = vel;
-    p.position += _DeltaTime * p.velocity;
+    p.position += _Dt * p.velocity;
 
     for (int i = 0; i < 3; ++i) {
         if (p.position[i] < 0) { p.position[i] = 0; p.velocity[i] = 0; }

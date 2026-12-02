@@ -26,6 +26,7 @@ Shader "Custom/ParticleRender"
                 float3 velocity;
                 float3x3 C;
                 float3x3 F;
+                float3x3 S;
             };
 
             // 頂点シェーダーへの入力
