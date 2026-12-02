@@ -11,7 +11,7 @@ public class MpmManager : MonoBehaviour
     [SerializeField] private int m_NumParticles = 10000;
     [SerializeField] private float m_AreaSize = 1f;
     [SerializeField] private int m_Resolution = 32;
-    [SerializeField] private int m_Substeps = 50;
+    [SerializeField] private int m_Substeps = 20;
     [Header("Behaviour")]
     [SerializeField] private float m_ParticleMass = 0.1f;
     [SerializeField] private float m_ParticleVolume = 0.1f;
@@ -127,11 +127,12 @@ public class MpmManager : MonoBehaviour
             Vector2 screenPosition = Mouse.current.position.ReadValue();
             Ray ray = mainCamera.ScreenPointToRay(screenPosition);
 
-            Plane plane = new Plane(Vector3.forward, new Vector3(0, 0, m_AreaSize/2));
+            Plane plane = new(Vector3.up, Vector3.zero);
 
             if (plane.Raycast(ray, out float enter))
             {
-                mousePos = ray.GetPoint(enter);
+                Vector3 hit = ray.GetPoint(enter);
+                mousePos = new Vector2(hit.x, hit.z);
             }
 
             if (Mouse.current.leftButton.wasPressedThisFrame)
@@ -144,8 +145,8 @@ public class MpmManager : MonoBehaviour
             prevMousePos = mousePos;
         }
         
-        cs.SetFloats("_MouseUV", mousePos.x, mousePos.y);
-        cs.SetFloats("_MouseVelocity", mouseVel.x, mouseVel.y);
+        cs.SetFloats("_MousePositionXZ", mousePos.x, mousePos.y);
+        cs.SetFloats("_MouseVelocityXZ", mouseVel.x, mouseVel.y);
 
         cs.SetFloat("_Dt", Time.deltaTime / m_Substeps);
 

@@ -28,8 +28,8 @@ float _MouseRadius;
 int _NumParticles;
 int _GridNodes;
 float _Dx;
-float2 _MouseUV;
-float2 _MouseVelocity;
+float2 _MousePositionXZ;
+float2 _MouseVelocityXZ;
 
 RWStructuredBuffer<Particle> _Particles;
 RWTexture3D<int> _ScaledMomentumX, _ScaledMomentumY, _ScaledMomentumZ, _ScaledMass;
@@ -124,9 +124,10 @@ void UpdateGrid (uint3 id : SV_DispatchThreadID)
     vel.y += GRAVITY * _Dt;
 
     float3 position = (float3(id) - 1) * _Dx;
-    float r = length(_MouseUV - position.xy);
+    float r = length(_MousePositionXZ - position.xz);
     float drugWeight = pow(max(0, 1 - r*r / (_MouseRadius*_MouseRadius)), 2);
-    vel.xy += (1 - exp(-_MouseSensitivity * drugWeight * _Dt)) * (_MouseVelocity - position.xy);
+    float alpha = 1.0 - exp(-_MouseSensitivity * drugWeight * _Dt);
+    vel.xz += alpha * (_MouseVelocityXZ - vel.xz);
 
     if (id.x <= 1) vel.x = max(vel.x, 0);
     if (id.x >= _GridNodes - 2) vel.x = min(vel.x, 0);

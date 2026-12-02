@@ -61,10 +61,14 @@ Shader "Custom/ParticleRender"
                 Varyings OUT;
                 
                 Particle p = Result[IN.instanceID];
-                // (各頂点の座標) = (原点からメッシュ中心までのベクトル) + (中心から各頂点までのベクトル)
-                float3 worldPos = p.position + IN.positionOS.xyz * _Scale;
+
+                // 中心をカメラ座標に変換
+                float3 viewPos = TransformWorldToView(p.position);
+                // 変換した中心を使って、Quadを展開
+                viewPos.xy += IN.positionOS.xy * _Scale;
+
                 // ワールド座標->スクリーン座標
-                OUT.position = TransformWorldToHClip(worldPos);
+                OUT.position = TransformWViewToHClip(viewPos);
 
                 OUT.uv = IN.positionOS.xy + 0.5;
 
