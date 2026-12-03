@@ -112,29 +112,37 @@ void UpdateGrid (uint3 id : SV_DispatchThreadID)
 {
     if (any(id >= (uint)_GridNodes)) return;
 
+    // 正規化
     int3 scaledMom = int3(_ScaledMomentumX[id], _ScaledMomentumY[id], _ScaledMomentumZ[id]);
     int scaledMass = _ScaledMass[id];
     if (scaledMass <= 0) {
         _Velocity[id] = 0;
         return;
     }
-
     float3 vel = (float3)scaledMom / (float)scaledMass;
 
+    // 重力加算
     vel.y += GRAVITY * _Dt;
 
+    // マウス加算
     float3 position = (float3(id) - 1) * _Dx;
-    float r = length(_MousePositionXZ - position.xz);
-    float drugWeight = pow(max(0, 1 - r*r / (_MouseRadius*_MouseRadius)), 2);
+    float dist = length(_MousePositionXZ - position.xz);
+    float drugWeight = pow(max(0, 1 - dist * dist / (_MouseRadius*_MouseRadius)), 2);
     float alpha = 1.0 - exp(-_MouseSensitivity * drugWeight * _Dt);
     vel.xz += alpha * (_MouseVelocityXZ - vel.xz);
 
-    if (id.x <= 1) vel.x = max(vel.x, 0);
-    if (id.x >= _GridNodes - 2) vel.x = min(vel.x, 0);
+    // 円柱の底面
     if (id.y <= 1) vel.y = max(vel.y, 0);
     if (id.y >= _GridNodes - 2) vel.y = min(vel.y, 0);
-    if (id.z <= 1) vel.z = max(vel.z, 0);
-    if (id.z >= _GridNodes - 2) vel.z = min(vel.z, 0);
+    // 円柱の側面
+    float2 centerAxis = float2(_AreaSize, _AreaSize) * 0.5;
+    float2 fromCenterAxis = position.xz - centerAxis;
+    float r = length(fromCenterAxis);
+    float rMax = 0.45 * _AreaSize;
+    float2 normal = fromCenterAxis / r;
+    if (r >= rMax - _Dx) {
+        vel.xz -= max(0, dot(vel.xz, normal) ) * normal;
+    }
 
     _Velocity[id] = float4(vel, 0);
 }
@@ -190,12 +198,23 @@ void G2P (uint3 id : SV_DispatchThreadID)
         p.S = (_YieldStress + relief) * STrial / sTrial;
     }
 
+    // 移動
     p.velocity = vel;
     p.position += _Dt * p.velocity;
 
-    for (int i = 0; i < 3; ++i) {
-        if (p.position[i] < 0) { p.position[i] = 0; p.velocity[i] = 0; }
-        if (p.position[i] > _AreaSize) { p.position[i] = _AreaSize; p.velocity[i] = 0; }
+    // 円柱の底面
+    if (p.position.y < 0) { p.position.y = 0; p.velocity.y = 0; }
+    if (p.position.y > _AreaSize) {p.position.y = _AreaSize; p.velocity.y = 0; }
+
+    // 円柱の側面
+    float2 centerAxis = float2(_AreaSize, _AreaSize) * 0.5;
+    float2 fromCenterAxis = p.position.xz - centerAxis;
+    float r = length(fromCenterAxis);
+    float rMax = 0.45 * _AreaSize;
+    float2 normal = fromCenterAxis / r;
+    if (r >= rMax) {
+        p.position.xz = centerAxis + rMax * normal;
+        p.velocity.xz -= max(0, dot(p.velocity.xz, normal) ) * normal;
     }
 
     _Particles[id.x] = p;

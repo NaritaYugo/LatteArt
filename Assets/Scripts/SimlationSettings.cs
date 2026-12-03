@@ -22,12 +22,12 @@ public class SimlationSettings
 
     public void SetToComputeShader(ComputeShader cs)
     {
-        cs.SetInt("_numParticles", numParticles);
+        cs.SetInt("_NumParticles", numParticles);
         cs.SetInt("_GridNodes", resolution + 3);
         cs.SetFloat("_Dx", areaSize / resolution);
-        cs.SetFloat("_areaSize", areaSize);
-        cs.SetFloat("_particleMass", particleMass);
-        cs.SetFloat("_particleVolume", particleVolume);
+        cs.SetFloat("_AreaSize", areaSize);
+        cs.SetFloat("_ParticleMass", particleMass);
+        cs.SetFloat("_ParticleVolume", particleVolume);
         cs.SetFloat("_BulkModulus", bulkModulus);
         cs.SetFloat("_ShearModulus", shearModulus);
         cs.SetFloat("_YieldStress", yieldStress);

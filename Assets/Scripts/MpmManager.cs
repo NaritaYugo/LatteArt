@@ -24,7 +24,7 @@ public class MpmManager : MonoBehaviour
     void Start()
     {   
         mouseRayCast = gameObject.AddComponent<MouseRayCast>();
-        
+
         ClearGrid = cs.FindKernel("ClearGrid");
         P2G = cs.FindKernel("P2G");
         UpdateGrid = cs.FindKernel("UpdateGrid");
@@ -62,10 +62,10 @@ public class MpmManager : MonoBehaviour
         Particle[] data = new Particle[setting.numParticles];
         for (int i = 0; i < setting.numParticles; i++)
         {
-            float randX = Random.Range(0.1f, 0.8f) * setting.areaSize;
-            float randY = Random.Range(0.1f, 0.8f) * setting.areaSize;
-            float randZ = Random.Range(0.1f, 0.8f) * setting.areaSize;
-            data[i].position = new Vector3(randX, randY, randZ);
+            Vector2 randXZ = 0.4f * setting.areaSize * Random.insideUnitCircle;
+            randXZ += 0.5f * new Vector2(setting.areaSize, setting.areaSize);
+            float randY = setting.areaSize * Random.Range(0.1f, 0.4f);
+            data[i].position = new Vector3(randXZ.x, randY, randXZ.y);
             data[i].velocity = Random.insideUnitSphere;
             data[i].F1 = new Vector3(1, 0, 0);
             data[i].F2 = new Vector3(0, 1, 0);
