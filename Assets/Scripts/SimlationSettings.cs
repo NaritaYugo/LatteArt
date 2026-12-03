@@ -16,6 +16,7 @@ public class SimlationSettings
     public float shearModulus = 5.0f;
     public float yieldStress = 0.5f;
     public float plasticViscosity = 0.25f;
+    public float frictionSensitivity = 3f;
     [Header("Interaction")]
     public float mouseSensitivity = 20f;
     public float mouseRadius = 0.5f;
@@ -32,6 +33,7 @@ public class SimlationSettings
         cs.SetFloat("_ShearModulus", shearModulus);
         cs.SetFloat("_YieldStress", yieldStress);
         cs.SetFloat("_PlasticViscosity", plasticViscosity);
+        cs.SetFloat("_FrictionSensitivity", frictionSensitivity);
         cs.SetFloat("_MouseSensitivity", mouseSensitivity);
         cs.SetFloat("_MouseRadius", mouseRadius);
     }

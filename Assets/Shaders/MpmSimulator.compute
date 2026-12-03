@@ -19,6 +19,7 @@ float _ParticleMass;
 float _ParticleVolume;
 float _Dt;
 float _AreaSize;
+float _FrictionSensitivity; // 摩擦の効き具合
 float _BulkModulus; // 体積弾性率
 float _ShearModulus; // せん断弾性率
 float _YieldStress; // 降伏応力
@@ -130,6 +131,10 @@ void UpdateGrid (uint3 id : SV_DispatchThreadID)
     float drugWeight = pow(max(0, 1 - dist * dist / (_MouseRadius*_MouseRadius)), 2);
     float alpha = 1.0 - exp(-_MouseSensitivity * drugWeight * _Dt);
     vel.xz += alpha * (_MouseVelocityXZ - vel.xz);
+
+    // コーヒーとの界面での摩擦
+    float frictionWeight = (1 - clamp(position.y / 2 / _Dx, 0, 1));
+    vel.xz *= exp(-_FrictionSensitivity * frictionWeight * _Dt);
 
     // 円柱の底面
     if (id.y <= 1) vel.y = max(vel.y, 0);
