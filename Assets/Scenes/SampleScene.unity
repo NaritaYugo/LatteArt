@@ -512,7 +512,7 @@ MonoBehaviour:
   m_NumParticles: 10000
   m_AreaSize: 1
   m_Resolution: 32
-  m_Substeps: 20
+  m_SubstepDeltaTime: 0.01
   m_ParticleMass: 0.1
   m_ParticleVolume: 0.1
   m_BulkModulus: 20

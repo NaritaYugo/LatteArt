@@ -190,7 +190,6 @@ void G2P (uint3 id : SV_DispatchThreadID)
         p.S = (_YieldStress + relief) * STrial / sTrial;
     }
 
-
     p.velocity = vel;
     p.position += _Dt * p.velocity;
 

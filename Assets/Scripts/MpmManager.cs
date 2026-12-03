@@ -1,27 +1,11 @@
 using UnityEngine;
 using System.Runtime.InteropServices;
-using UnityEngine.InputSystem;
 
 public class MpmManager : MonoBehaviour
 {
     [SerializeField] private ComputeShader cs;
     [SerializeField] private Mesh mesh;
     [SerializeField] private Material mat;
-    [Header("Simulation Size")]
-    [SerializeField] private int m_NumParticles = 10000;
-    [SerializeField] private float m_AreaSize = 1f;
-    [SerializeField] private int m_Resolution = 32;
-    [SerializeField] private int m_Substeps = 20;
-    [Header("Behaviour")]
-    [SerializeField] private float m_ParticleMass = 0.1f;
-    [SerializeField] private float m_ParticleVolume = 0.1f;
-    [SerializeField] private float m_BulkModulus = 20f;
-    [SerializeField] private float m_ShearModulus = 5.0f;
-    [SerializeField] private float m_YieldStress = 0.5f;
-    [SerializeField] private float m_PlasticViscosity = 0.25f;
-    [Header("Interaction")]
-    [SerializeField] private float m_MouseSensitivity = 20f;
-    [SerializeField] private float m_MouseRadius = 0.5f;
 
     public struct Particle{
         public Vector3 position;
@@ -34,13 +18,13 @@ public class MpmManager : MonoBehaviour
     private int ClearGrid, P2G, UpdateGrid, G2P;
     private ComputeBuffer particles, argsBuffer;
     private RenderTexture scaledMomentumX, scaledMomentumY, scaledMomentumZ, scaledMass, velocity;
-    private Camera mainCamera;
-    private Vector2 prevMousePos;
+    private MouseRayCast mouseRayCast;
+    [SerializeField] private SimlationSettings setting = new();
 
     void Start()
     {   
-        mainCamera = Camera.main;
-
+        mouseRayCast = gameObject.AddComponent<MouseRayCast>();
+        
         ClearGrid = cs.FindKernel("ClearGrid");
         P2G = cs.FindKernel("P2G");
         UpdateGrid = cs.FindKernel("UpdateGrid");
@@ -55,27 +39,16 @@ public class MpmManager : MonoBehaviour
         InitializeComputeBuffer();
         InitializeArgsBuffer();
 
-        cs.SetInt("_NumParticles", m_NumParticles);
-        cs.SetInt("_GridNodes", m_Resolution + 3);
-        cs.SetFloat("_Dx", m_AreaSize / m_Resolution);
-        cs.SetFloat("_AreaSize", m_AreaSize);
-        cs.SetFloat("_ParticleMass", m_ParticleMass);
-        cs.SetFloat("_ParticleVolume", m_ParticleVolume);
-        cs.SetFloat("_BulkModulus", m_BulkModulus);
-        cs.SetFloat("_ShearModulus", m_ShearModulus);
-        cs.SetFloat("_YieldStress", m_YieldStress);
-        cs.SetFloat("_PlasticViscosity", m_PlasticViscosity);
-        cs.SetFloat("_MouseSensitivity", m_MouseSensitivity);
-        cs.SetFloat("_MouseRadius", m_MouseRadius);
+        setting.SetToComputeShader(cs);
     }
 
     RenderTexture CreateRT(RenderTextureFormat renderTextureFormat)
     {
         // グリッドの頂点に配置し、左右ひとつずつ追加(27点補間のため)
-        RenderTexture rt = new (m_Resolution + 3, m_Resolution + 3, 0, renderTextureFormat)
+        RenderTexture rt = new (setting.resolution + 3, setting.resolution + 3, 0, renderTextureFormat)
         {
             dimension = UnityEngine.Rendering.TextureDimension.Tex3D,
-            volumeDepth = m_Resolution + 3,
+            volumeDepth = setting.resolution + 3,
             enableRandomWrite = true
         };
         rt.Create();
@@ -84,14 +57,14 @@ public class MpmManager : MonoBehaviour
     
     void InitializeComputeBuffer()
     {
-        particles = new ComputeBuffer(m_NumParticles, Marshal.SizeOf(typeof(Particle)));
+        particles = new ComputeBuffer(setting.numParticles, Marshal.SizeOf(typeof(Particle)));
 
-        Particle[] data = new Particle[m_NumParticles];
-        for (int i = 0; i < m_NumParticles; i++)
+        Particle[] data = new Particle[setting.numParticles];
+        for (int i = 0; i < setting.numParticles; i++)
         {
-            float randX = Random.Range(0.1f, 0.8f) * m_AreaSize;
-            float randY = Random.Range(0.1f, 0.8f) * m_AreaSize;
-            float randZ = Random.Range(0.1f, 0.8f) * m_AreaSize;
+            float randX = Random.Range(0.1f, 0.8f) * setting.areaSize;
+            float randY = Random.Range(0.1f, 0.8f) * setting.areaSize;
+            float randZ = Random.Range(0.1f, 0.8f) * setting.areaSize;
             data[i].position = new Vector3(randX, randY, randZ);
             data[i].velocity = Random.insideUnitSphere;
             data[i].F1 = new Vector3(1, 0, 0);
@@ -106,7 +79,7 @@ public class MpmManager : MonoBehaviour
     {
         uint[] args = new uint[5];
         args[0] = mesh.GetIndexCount(0);
-        args[1] = (uint)m_NumParticles;
+        args[1] = (uint)setting.numParticles;
         args[2] = mesh.GetIndexStart(0);
         args[3] = mesh.GetBaseVertex(0);
         args[4] = 0;
@@ -117,40 +90,13 @@ public class MpmManager : MonoBehaviour
     
 
     void Update()
-    {
-        if (Mouse.current == null) return;
+    {        
+        cs.SetFloats("_MousePositionXZ", mouseRayCast.MousePos.x, mouseRayCast.MousePos.y);
+        cs.SetFloats("_MouseVelocityXZ", mouseRayCast.MouseVel.x, mouseRayCast.MouseVel.y);
 
-        Vector2 mousePos = new(-1f, -1f);
-        Vector2 mouseVel = Vector2.zero;
-        if (Mouse.current.leftButton.isPressed)
-        {
-            Vector2 screenPosition = Mouse.current.position.ReadValue();
-            Ray ray = mainCamera.ScreenPointToRay(screenPosition);
+        cs.SetFloat("_Dt", Time.deltaTime / setting.substeps);
 
-            Plane plane = new(Vector3.up, Vector3.zero);
-
-            if (plane.Raycast(ray, out float enter))
-            {
-                Vector3 hit = ray.GetPoint(enter);
-                mousePos = new Vector2(hit.x, hit.z);
-            }
-
-            if (Mouse.current.leftButton.wasPressedThisFrame)
-            {
-                mouseVel = Vector2.zero;
-            } else {
-                mouseVel = (mousePos - prevMousePos) / Time.deltaTime;
-            }
-
-            prevMousePos = mousePos;
-        }
-        
-        cs.SetFloats("_MousePositionXZ", mousePos.x, mousePos.y);
-        cs.SetFloats("_MouseVelocityXZ", mouseVel.x, mouseVel.y);
-
-        cs.SetFloat("_Dt", Time.deltaTime / m_Substeps);
-
-        for (int i = 0; i < m_Substeps; ++i)
+        for (int i = 0; i < setting.substeps; ++i)
         {
             SetScaledTextures(ClearGrid);
             RunGrid(ClearGrid);
@@ -172,7 +118,7 @@ public class MpmManager : MonoBehaviour
         {
             mat.SetBuffer("Result", particles);
 
-            Bounds bbox = new(transform.position, new Vector3(m_AreaSize, m_AreaSize, m_AreaSize));
+            Bounds bbox = new(transform.position, new Vector3(setting.areaSize, setting.areaSize, setting.areaSize));
             Graphics.DrawMeshInstancedIndirect(mesh, 0, mat, bbox, argsBuffer);
         }
     }
@@ -187,12 +133,12 @@ public class MpmManager : MonoBehaviour
 
     void RunParticle(int kernelID)
     {
-        cs.Dispatch(kernelID, (m_NumParticles + 64 - 1)/64, 1, 1);
+        cs.Dispatch(kernelID, (setting.numParticles + 64 - 1)/64, 1, 1);
     }
 
     void RunGrid(int kernelID)
     {
-        int tg = (m_Resolution + 3 + 8 - 1)/8;
+        int tg = (setting.resolution + 3 + 8 - 1)/8;
         cs.Dispatch(kernelID, tg, tg, tg);
     }
 
