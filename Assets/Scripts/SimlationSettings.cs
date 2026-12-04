@@ -5,7 +5,7 @@ using UnityEngine;
 public class SimlationSettings
 {
     [Header("Simulation Size")]
-    public int numParticles = 10000;
+    public int particleCapacity = 10000;
     public float areaSize = 1f;
     public int resolution = 32;
     public int substeps = 20;
@@ -20,10 +20,12 @@ public class SimlationSettings
     [Header("Interaction")]
     public float mouseSensitivity = 20f;
     public float mouseRadius = 0.5f;
+    public int particleGenerationRate = 300;
+    public float particleGenerationRadius = 0.1f;
 
     public void SetToComputeShader(ComputeShader cs)
     {
-        cs.SetInt("_NumParticles", numParticles);
+        cs.SetInt("_ParticleCapacity", particleCapacity);
         cs.SetInt("_GridNodes", resolution + 3);
         cs.SetFloat("_Dx", areaSize / resolution);
         cs.SetFloat("_AreaSize", areaSize);
@@ -36,5 +38,7 @@ public class SimlationSettings
         cs.SetFloat("_FrictionSensitivity", frictionSensitivity);
         cs.SetFloat("_MouseSensitivity", mouseSensitivity);
         cs.SetFloat("_MouseRadius", mouseRadius);
+        cs.SetFloat("_ParticleGenerationRate", particleGenerationRate);
+        cs.SetFloat("_ParticleGenerationRadius", particleGenerationRadius);
     }
 }

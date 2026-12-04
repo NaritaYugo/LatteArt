@@ -59,7 +59,7 @@ Shader "Custom/ParticleRender"
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
-                
+    
                 Particle p = Result[IN.instanceID];
 
                 // 中心をカメラ座標に変換

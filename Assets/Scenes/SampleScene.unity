@@ -510,7 +510,7 @@ MonoBehaviour:
   mesh: {fileID: 10210, guid: 0000000000000000e000000000000000, type: 0}
   mat: {fileID: 2100000, guid: 2375d8b615adc164fa48f8f61f2034a7, type: 2}
   setting:
-    numParticles: 10000
+    particleCapacity: 30000
     areaSize: 1
     resolution: 32
     substeps: 20
@@ -523,6 +523,8 @@ MonoBehaviour:
     frictionSensitivity: 10
     mouseSensitivity: 20
     mouseRadius: 0.5
+    particleGenerationRate: 1000
+    particleGenerationRadius: 0.05
 --- !u!4 &1966537782
 Transform:
   m_ObjectHideFlags: 0
