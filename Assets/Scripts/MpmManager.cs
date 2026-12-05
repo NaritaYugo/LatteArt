@@ -20,6 +20,7 @@ public class MpmManager : MonoBehaviour
         public ComputeBuffer particles;
         public ComputeBuffer argsBuffer;
         public Mesh mesh;
+        public float areaSize;
     }
 
     public static MpmCurrent Current { get; private set; }
@@ -55,7 +56,8 @@ public class MpmManager : MonoBehaviour
         Current = new MpmCurrent() {
             particles = particles,
             argsBuffer = argsBuffer,
-            mesh = mesh
+            mesh = mesh,
+            areaSize = setting.areaSize
         };
 
         setting.SetToComputeShader(cs);
@@ -97,18 +99,21 @@ public class MpmManager : MonoBehaviour
     
 
     void Update()
-    {        
-        cs.SetFloats("_MousePositionXZ", mouseRayCast.MousePos.x, mouseRayCast.MousePos.y);
+    {   
+        float size = setting.areaSize;
+        Vector2 centerAxis = Vector2.one * (size * 0.5f);
+        Vector2 mousePosSimulation = mouseRayCast.MousePos + centerAxis;
+        cs.SetFloats("_MousePositionXZ", mousePosSimulation.x, mousePosSimulation.y);
         cs.SetFloats("_MouseVelocityXZ", mouseRayCast.MouseVel.x, mouseRayCast.MouseVel.y);
 
         cs.SetFloat("_Dt", Time.deltaTime / setting.substeps);
 
         if (mouseRayCast.IsMouseRightPressed)
         {
-            Vector2 centerAxis = new Vector2(setting.areaSize, setting.areaSize) * 0.5f;
-            float mouseDist = (mouseRayCast.MousePos - centerAxis).magnitude;
+            float mouseDist = (mousePosSimulation - centerAxis).magnitude;
+            float spawnLimit = (0.45f - setting.particleGenerationRadius) * size;
 
-            if (mouseDist <= 0.45f - setting.particleGenerationRadius) {
+            if (mouseDist <= spawnLimit) {
                 int particlesToGenerate = (int)(setting.particleGenerationRate * Time.deltaTime);
                 particlesToGenerate = Mathf.Min(particlesToGenerate, setting.particleCapacity - activeParticles);
 

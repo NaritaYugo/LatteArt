@@ -37,6 +37,8 @@ public class FoamDepthFeature : ScriptableRendererFeature
         uBlurMaterial.SetFloat("_FarClip", renderingData.cameraData.camera.farClipPlane);
         vBlurMaterial.SetFloat("_FarClip", renderingData.cameraData.camera.farClipPlane);
         debugMaterial.SetFloat("_FarClip", renderingData.cameraData.camera.farClipPlane);
+
+        m_ScriptablePass.ConfigureInput(ScriptableRenderPassInput.Color);
         
         renderer.EnqueuePass(m_ScriptablePass);
     }
@@ -72,6 +74,7 @@ public class FoamDepthFeature : ScriptableRendererFeature
             UniversalResourceData resourceData = frameData.Get<UniversalResourceData>();
 
             if (MpmManager.Current == null) return;
+            particleProperties.SetFloat("_AreaSize", MpmManager.Current.areaSize);
 
             // 深度テクスチャの作成
             var desc = new TextureDesc(cameraData.cameraTargetDescriptor)
@@ -144,6 +147,7 @@ public class FoamDepthFeature : ScriptableRendererFeature
                 passData.material = debugMaterial;
 
                 builder.UseTexture(passData.source, AccessFlags.Read);
+                builder.UseTexture(resourceData.cameraDepthTexture, AccessFlags.Read); // シーン深度
                 builder.SetRenderAttachment(resourceData.activeColorTexture, 0);
                 builder.SetRenderFunc(
                     (Tex2TexData data, RasterGraphContext context) => ExecuteTex2Tex(data, context)

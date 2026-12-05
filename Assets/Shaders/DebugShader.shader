@@ -2,6 +2,7 @@ Shader "Ssfr/DebugShader"
 {
     Properties
     {
+        _CreamColor("Cream Color", Color) = (1, 1, 1, 1)
     }
 
     SubShader
@@ -11,6 +12,9 @@ Shader "Ssfr/DebugShader"
             "RenderPipeline" = "UniversalPipeline"
         }
 
+        ZWrite Off
+        ZTest Always
+
         Pass
         {
             HLSLPROGRAM
@@ -18,11 +22,17 @@ Shader "Ssfr/DebugShader"
             #pragma fragment frag
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
 
             float _DebugFar;
             float _DebugNear;
             float _FarClip;
+
+            CBUFFER_START(UnityPerMaterial)
+                half4 _CreamColor;
+            CBUFFER_END
 
             // Blit.hlsl Vert
 
@@ -39,10 +49,16 @@ Shader "Ssfr/DebugShader"
                 return ReconstructVS(IN.texcoord + offsetF, depth);
             }
 
-            float4 frag(Varyings IN) : SV_Target
+            half4 frag(Varyings IN) : SV_Target
             {
+                // 粒子が無い場合の背景透過
                 float depthC = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, IN.texcoord).r;
-                if (depthC >= _FarClip) return float4(0, 0, 0, 1);
+                if (depthC >= _FarClip) discard;
+
+                // 手前に物がある場合の遮蔽
+                float2 screenUV = IN.positionCS.xy / _ScaledScreenParams.xy;
+                float sceneDepth = LinearEyeDepth(SampleSceneDepth(screenUV), _ZBufferParams);
+                if (depthC > sceneDepth) discard;
 
                 float3 pC = GetPos(IN, int2(0, 0));
                 float3 pL = GetPos(IN, int2(-1, 0));
@@ -62,7 +78,13 @@ Shader "Ssfr/DebugShader"
 
                 if (dot(normal, -pC) < 0) normal *= -1;
 
-                return float4((float3)(0.5 * normal + 0.5), 1.0);
+                Light mainLight = GetMainLight();
+                float3 lightDir = TransformWorldToViewDir(normalize(mainLight.direction), true);
+                float brightness = max(0, dot(normal, lightDir));
+
+                half4 color = _CreamColor * (0.35 + 0.65 * brightness);
+
+                return color;
             }
 
             

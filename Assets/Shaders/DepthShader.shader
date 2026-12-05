@@ -52,6 +52,7 @@ Shader "Ssfr/DepthShader"
 
             CBUFFER_START(UnityPerMaterial)
                 float _Scale;
+                float _AreaSize;
             CBUFFER_END
 
         
@@ -61,10 +62,12 @@ Shader "Ssfr/DepthShader"
     
                 Particle p = Result[IN.instanceID];
 
+                float3 simulationOrigin = float3(_AreaSize * 0.5, 0, _AreaSize * 0.5);
+
                 // 中心をカメラ座標に変換
-                float3 viewPos = TransformWorldToView(p.position);
+                float3 viewPos = TransformWorldToView(p.position - simulationOrigin);
                 // 変換した中心を使って、Quadを展開
-                viewPos.xy += IN.positionOS.xy * _Scale;
+                viewPos.xy += IN.positionOS.xy * (_Scale * _AreaSize);
 
                 // ワールド座標->スクリーン座標
                 OUT.position = TransformWViewToHClip(viewPos);
@@ -84,7 +87,7 @@ Shader "Ssfr/DepthShader"
                 float2 coord = 2 * IN.uv - 1;
 
                 float r2 = dot(coord, coord);
-                return IN.depth - 0.5 * _Scale * sqrt(max(0.0, 1.0 - r2));
+                return IN.depth - 0.5 * _Scale * _AreaSize * sqrt(max(0.0, 1.0 - r2));
             }
             
             ENDHLSL

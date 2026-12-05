@@ -26,7 +26,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _Intensity: 30
-    - _Scale: 0.04
+    - _Scale: 0.03
     - _SpeedSharpness: 0.5
     m_Colors:
     - _FastColor: {r: 1, g: 0, b: 0.5, a: 1}
