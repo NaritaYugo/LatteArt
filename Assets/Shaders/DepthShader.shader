@@ -1,4 +1,4 @@
-Shader "Custom/ParticleRender"
+Shader "Ssfr/DepthShader"
 {
     Properties
     {
@@ -11,6 +11,11 @@ Shader "Custom/ParticleRender"
             "RenderType" = "Opaque"
             "RenderPipeline" = "UniversalPipeline"
         }
+
+        Blend One One
+        BlendOp Min
+        ZWrite Off
+        ZTest Always
 
         Pass
         {
@@ -29,29 +34,23 @@ Shader "Custom/ParticleRender"
                 float3x3 S;
             };
 
-            // 頂点シェーダーへの入力
             struct Attributes
             {
                 float4 positionOS : POSITION;
                 uint instanceID : SV_InstanceID;
             };
 
-            // 頂点シェーダーからフラグメントシェーダーへの受け渡し
             struct Varyings
             {
                 float4 position : SV_POSITION;
                 float2 uv : TEXCOORD0;
+                float depth : TEXCOORD1;
             };
 
             // 粒子の位置・速度データの受け取り
             StructuredBuffer<Particle> Result;
 
-            // Propertiesで設定した値をGPUにまとめて送るバッファ
             CBUFFER_START(UnityPerMaterial)
-                half4 _FastColor;
-                half4 _SlowColor;
-                float _SpeedSharpness;
-                float _Intensity;
                 float _Scale;
             CBUFFER_END
 
@@ -71,17 +70,21 @@ Shader "Custom/ParticleRender"
                 OUT.position = TransformWViewToHClip(viewPos);
 
                 OUT.uv = IN.positionOS.xy + 0.5;
+                OUT.depth = -viewPos.z;
 
                 return OUT;
             }
 
 
-            half4 frag(Varyings IN) : SV_Target
+            float frag(Varyings IN) : SV_Target
             {
                 float r = length(IN.uv - float2(0.5, 0.5));
                 if (r > 0.5) discard;
 
-                return half4(1, 1, 1, 1);
+                float2 coord = 2 * IN.uv - 1;
+
+                float r2 = dot(coord, coord);
+                return IN.depth - 0.5 * _Scale * sqrt(max(0.0, 1.0 - r2));
             }
             
             ENDHLSL

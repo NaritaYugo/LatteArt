@@ -7,8 +7,8 @@ Material:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: ParticleRender
-  m_Shader: {fileID: 4800000, guid: ee6ff05f527fc3b41b779acbfd6f076e, type: 3}
+  m_Name: Ssfr_BlurV
+  m_Shader: {fileID: 4800000, guid: 69f0ff921b1ba1045b8daa12c5dcfc94, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -24,12 +24,7 @@ Material:
     serializedVersion: 3
     m_TexEnvs: []
     m_Ints: []
-    m_Floats:
-    - _Intensity: 30
-    - _Scale: 0.04
-    - _SpeedSharpness: 0.5
-    m_Colors:
-    - _FastColor: {r: 1, g: 0, b: 0.5, a: 1}
-    - _SlowColor: {r: 1, g: 0.7, b: 0, a: 1}
+    m_Floats: []
+    m_Colors: []
   m_BuildTextureStacks: []
   m_AllowLocking: 1

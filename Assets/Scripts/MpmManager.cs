@@ -7,13 +7,22 @@ public class MpmManager : MonoBehaviour
     [SerializeField] private Mesh mesh;
     [SerializeField] private Material mat;
 
-    public struct Particle{
+    public struct Particle {
         public Vector3 position;
         public Vector3 velocity;
         public Vector3 C1, C2, C3;
         public Vector3 F1, F2, F3;
         public Vector3 S1, S2, S3;
     }
+
+    public class MpmCurrent
+    {
+        public ComputeBuffer particles;
+        public ComputeBuffer argsBuffer;
+        public Mesh mesh;
+    }
+
+    public static MpmCurrent Current { get; private set; }
 
     private int activeParticles;
     private uint[] args;
@@ -42,6 +51,12 @@ public class MpmManager : MonoBehaviour
 
         InitializeComputeBuffer();
         InitializeArgsBuffer();
+
+        Current = new MpmCurrent() {
+            particles = particles,
+            argsBuffer = argsBuffer,
+            mesh = mesh
+        };
 
         setting.SetToComputeShader(cs);
     }
@@ -128,14 +143,6 @@ public class MpmManager : MonoBehaviour
             cs.SetTexture(G2P, "_Velocity", velocity);
             Run1D(G2P, activeParticles);
         }
-
-        if (mat != null && mesh != null)
-        {
-            mat.SetBuffer("Result", particles);
-
-            Bounds bbox = new(transform.position, new Vector3(setting.areaSize, setting.areaSize, setting.areaSize));
-            Graphics.DrawMeshInstancedIndirect(mesh, 0, mat, bbox, argsBuffer);
-        }
     }
 
     void SetScaledTextures(int kernelID)
@@ -156,12 +163,17 @@ public class MpmManager : MonoBehaviour
 
     void OnDestroy()
     {
-        scaledMomentumX?.Release();
-        scaledMomentumY?.Release();
-        scaledMomentumZ?.Release();
-        scaledMass?.Release();
-        velocity?.Release();
+        Current = null;
+        ReleaseTexture(scaledMomentumX, scaledMomentumY, scaledMomentumZ, scaledMass, velocity);
         particles?.Release();
         argsBuffer?.Release();
+    }
+
+    void ReleaseTexture(params RenderTexture[] renderTextures)
+    {
+        foreach (var rt in renderTextures)
+        {
+            if (rt != null) rt.Release();
+        }
     }
 }

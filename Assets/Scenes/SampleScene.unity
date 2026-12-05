@@ -518,7 +518,7 @@ MonoBehaviour:
     particleVolume: 0.1
     bulkModulus: 20
     shearModulus: 5
-    yieldStress: 0.5
+    yieldStress: 1
     plasticViscosity: 0.25
     frictionSensitivity: 10
     mouseSensitivity: 20

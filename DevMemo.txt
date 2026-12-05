@@ -29,3 +29,12 @@
 ## G2P
 ・速度とCの書き戻し
 ・F、塑性変形、粒子位置を更新
+
+# SSFR
+## RenderFuture
+https://blog.sge-coretech.com/entry/2024/09/11/105032
+・PC_RendererにScriptableRenderFeatureを追加(ScriptableRenderPassもテンプレに入ってる)
+・Create()：FoamDepthPass を作り、`renderPassEvent = BeforeRenderingTransparents` を設定する
+・AddRenderPasses()：メインカメラで、粒子バッファの準備ができているときに renderer.EnqueuePass(pass) を呼ぶ
+・RecordRenderGraph()：そのカメラ用の深度テクスチャを作り、深度描画とデバッグ表示の2パスを登録する
+・各パスの SetRenderFunc()：context.cmd を使って、実際の描画コマンドを発行する
