@@ -612,7 +612,7 @@ MonoBehaviour:
     bulkModulus: 60
     shearModulus: 20
     yieldStress: 3
-    plasticViscosity: 0.5
+    plasticViscosity: 0.25
     frictionSensitivity: 50
     mouseSensitivity: 1
     mouseRadius: 0.5

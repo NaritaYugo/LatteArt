@@ -87,7 +87,7 @@ Shader "Ssfr/DepthShader"
                 float2 coord = 2 * IN.uv - 1;
 
                 float r2 = dot(coord, coord);
-                return IN.depth - 0.5 * _Scale * _AreaSize * sqrt(max(0.0, 1.0 - r2));
+                return IN.depth - 0.5 * _Scale * _AreaSize * sqrt(max(0.0, 1.0 - r2)); // 深度の最小値を取る
             }
             
             ENDHLSL

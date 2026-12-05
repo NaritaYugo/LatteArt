@@ -26,6 +26,8 @@ Shader "Ssfr/DebugShader"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
 
+            TEXTURE2D_X(_FoamThicknessTexture);
+
             float _DebugFar;
             float _DebugNear;
             float _FarClip;
@@ -51,9 +53,10 @@ Shader "Ssfr/DebugShader"
 
             half4 frag(Varyings IN) : SV_Target
             {
-                // 粒子が無い場合の背景透過
+                // 粒子が無いor薄い場合の背景透過
                 float depthC = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, IN.texcoord).r;
-                if (depthC >= _FarClip) discard;
+                float thickness = SAMPLE_TEXTURE2D_X(_FoamThicknessTexture, sampler_PointClamp, IN.texcoord).r;
+                if (depthC >= _FarClip || thickness <= 1.05) discard;
 
                 // 手前に物がある場合の遮蔽
                 float2 screenUV = IN.positionCS.xy / _ScaledScreenParams.xy;
