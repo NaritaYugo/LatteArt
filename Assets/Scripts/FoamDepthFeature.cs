@@ -1,14 +1,11 @@
-using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.Rendering.RenderGraphModule;
-using Unity.Mathematics;
-using System.Runtime.InteropServices;
 
 public class FoamDepthFeature : ScriptableRendererFeature
 {
-    FoamDepthPass m_ScriptablePass;
+    FoamDepthPass scriptablePass;
     [SerializeField] private Material depthMaterial;
     [SerializeField] private Material thicknessMaterial;
     [SerializeField] private Material depthUBlurMaterial;
@@ -18,15 +15,11 @@ public class FoamDepthFeature : ScriptableRendererFeature
     [SerializeField] private Material reconstructMaterial;
     [SerializeField] private ComputeShader rayCastShader;
     [SerializeField] private SsfrSettings ssfrSettings = new();
-
-    public GraphicsBuffer rayCastBuffer;
     
     // パス作成と、描画タイミングの設定
     public override void Create()
     {
-        rayCastBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, Marshal.SizeOf(typeof(Vector4)));
-
-        m_ScriptablePass = new FoamDepthPass(){
+        scriptablePass = new FoamDepthPass(){
             renderPassEvent = RenderPassEvent.BeforeRenderingTransparents,
             depthMaterial = depthMaterial,
             thicknessMaterial = thicknessMaterial,
@@ -36,7 +29,6 @@ public class FoamDepthFeature : ScriptableRendererFeature
             thicknessVBlurMaterial = thicknessVBlurMaterial,
             reconstructMaterial = reconstructMaterial,
             rayCastShader = rayCastShader,
-            rayCastBuffer = rayCastBuffer
         };
 
         ssfrSettings.SetToMaterial(depthMaterial);
@@ -46,28 +38,25 @@ public class FoamDepthFeature : ScriptableRendererFeature
         ssfrSettings.SetToMaterial(thicknessUBlurMaterial);
         ssfrSettings.SetToMaterial(thicknessVBlurMaterial);
         ssfrSettings.SetToMaterial(reconstructMaterial);
-
     }
 
     // パスの登録
     public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
     {
         if (!renderingData.cameraData.camera.CompareTag("MainCamera")) return;
+
+        scriptablePass.binding = renderingData.cameraData.camera.GetComponent<FoamCameraBinding>();
+
         depthUBlurMaterial.SetFloat("_FarClip", renderingData.cameraData.camera.farClipPlane);
         depthVBlurMaterial.SetFloat("_FarClip", renderingData.cameraData.camera.farClipPlane);
         thicknessUBlurMaterial.SetFloat("_FarClip", renderingData.cameraData.camera.farClipPlane);
         thicknessVBlurMaterial.SetFloat("_FarClip", renderingData.cameraData.camera.farClipPlane);
         reconstructMaterial.SetFloat("_FarClip", renderingData.cameraData.camera.farClipPlane);
-        m_ScriptablePass.farClip = renderingData.cameraData.camera.farClipPlane;
+        scriptablePass.farClip = renderingData.cameraData.camera.farClipPlane;
 
-        m_ScriptablePass.ConfigureInput(ScriptableRenderPassInput.Color);
+        scriptablePass.ConfigureInput(ScriptableRenderPassInput.Color);
         
-        renderer.EnqueuePass(m_ScriptablePass);
-    }
-
-    void OnDestroy()
-    {
-        rayCastBuffer?.Release();
+        renderer.EnqueuePass(scriptablePass);
     }
 
     class FoamDepthPass : ScriptableRenderPass
@@ -80,10 +69,13 @@ public class FoamDepthFeature : ScriptableRendererFeature
         public Material thicknessVBlurMaterial;
         public Material reconstructMaterial;
         public ComputeShader rayCastShader;
-        public GraphicsBuffer rayCastBuffer;
+        public MpmManager.DrawData drawData;
+        public Vector2 mouseUV;
         public float farClip;
+        public FoamCameraBinding binding;
         readonly MaterialPropertyBlock particleProperties = new();
         static readonly int FoamThicknessId = Shader.PropertyToID("_FoamThicknessTexture");
+        private bool hasMouseUV;
 
         public class Buf2TexData
         {
@@ -110,16 +102,17 @@ public class FoamDepthFeature : ScriptableRendererFeature
             public Vector2 mouseUV;
         }
 
-        // テクスチャの作成
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
         {
+            if (!binding.MpmManager.TryGetDrawData(out drawData)) return;
+            hasMouseUV = binding.FoamInteraction.TryGetMouseUV(out mouseUV);
+
             UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
             UniversalResourceData resourceData = frameData.Get<UniversalResourceData>();
 
-            if (MpmManager.Current == null) return;
-            particleProperties.SetFloat("_AreaSize", MpmManager.Current.areaSize);
-            MpmManager.Current.rayCastBuffer = rayCastBuffer;
+            particleProperties.SetFloat("_AreaSize", drawData.areaSize);
 
+            // テクスチャの作成
             var depthRawTex = CreateTexture("FoamDepthRaw", 2, new Color(cameraData.camera.farClipPlane, 0, 0, 0));
             var depthTempTex = CreateTexture("FoamDepthTemp", 2);
             var depthSmoothedTex = CreateTexture("FoamDepthSmoothed", 2);
@@ -128,14 +121,13 @@ public class FoamDepthFeature : ScriptableRendererFeature
             var thicknessTempTex = CreateTexture("FoamThicknessTemp", 2);
             var thicknessSmoothedTex = CreateTexture("FoamThicknessSmoothed", 2);
 
-
             // 粒子の深度を書く
             using (var builder = renderGraph.AddRasterRenderPass<Buf2TexData>("DepthPass", out var passData))
             {
-                passData.mesh = MpmManager.Current.mesh;
+                passData.mesh = drawData.mesh;
                 passData.material = depthMaterial;
-                passData.argsBuffer = MpmManager.Current.argsBuffer;
-                passData.particles = MpmManager.Current.particles;
+                passData.argsBuffer = drawData.argsBuffer;
+                passData.particles = drawData.particles;
                 passData.properties = particleProperties;
                 
                 builder.SetRenderAttachment(depthRawTex, 0, AccessFlags.ReadWrite);
@@ -147,10 +139,10 @@ public class FoamDepthFeature : ScriptableRendererFeature
             // 粒子の厚みを書く
             using (var builder = renderGraph.AddRasterRenderPass<Buf2TexData>("ThicknessPass", out var passData))
             {
-                passData.mesh = MpmManager.Current.mesh;
+                passData.mesh = drawData.mesh;
                 passData.material = thicknessMaterial;
-                passData.argsBuffer = MpmManager.Current.argsBuffer;
-                passData.particles = MpmManager.Current.particles;
+                passData.argsBuffer = drawData.argsBuffer;
+                passData.particles = drawData.particles;
                 passData.properties = particleProperties;
                 
                 builder.SetRenderAttachment(thicknessRawTex, 0, AccessFlags.ReadWrite);
@@ -166,14 +158,14 @@ public class FoamDepthFeature : ScriptableRendererFeature
             Tex2TexPath("ThicknessBlurUPass", thicknessRawTex, thicknessTempTex, thicknessUBlurMaterial);
             Tex2TexPath("ThicknessBlurVPass", thicknessTempTex, thicknessSmoothedTex, thicknessVBlurMaterial, true);
 
-            // マウス座標の読み戻し
-            using (var builder = renderGraph.AddComputePass("RayCastPass", out ComputeData passData))
-            {
+            if (hasMouseUV) {
+                using var builder = renderGraph.AddComputePass("RayCastPass", out ComputeData passData);
+
                 passData.source = depthSmoothedTex;
-                passData.destination = renderGraph.ImportBuffer(rayCastBuffer);
+                passData.destination = renderGraph.ImportBuffer(binding.FoamInteraction.rayCastBuffer);
                 passData.shader = rayCastShader;
                 passData.farClip = farClip;
-                passData.mouseUV = MpmManager.Current.MouseUV;
+                passData.mouseUV = mouseUV;
 
                 builder.UseTexture(passData.source, AccessFlags.Read);
                 builder.UseBuffer(passData.destination, AccessFlags.Write);

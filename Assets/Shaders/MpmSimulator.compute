@@ -34,6 +34,9 @@ int _GridNodes;
 float _Dx;
 float2 _MousePositionXZ;
 float2 _MouseVelocityXZ;
+float3 _FoamHitPos;
+int _HasFormHit;
+int _MouseDragActive;
 int _ParticlesToGenerate;
 float _ParticleGenerationRadius;
 
@@ -84,7 +87,7 @@ void GenerateParticles (uint3 id : SV_DispatchThreadID)
     if (id.x >= (uint)_ParticlesToGenerate) return;
 
     Particle p = (Particle)0;
-    p.position = float3(_MousePositionXZ[0], _AreaSize * 0.3, _MousePositionXZ[1]);
+    p.position = max(_FoamHitPos, 0);
     float R = _ParticleGenerationRadius * _AreaSize;
     p.position += HashInsideSphere(_ActiveParticles + id.x, R);
     p.F = IDENTITY;
@@ -164,11 +167,13 @@ void UpdateGrid (uint3 id : SV_DispatchThreadID)
 
     // マウス加算
     float3 position = (float3(id) - 1) * _Dx;
-    float dist = length(_MousePositionXZ - position.xz);
-    float R = _MouseRadius * _AreaSize;
-    float drugWeight = pow(max(0, 1 - dist * dist / (R * R)), 2);
-    float alpha = 1.0 - exp(-_MouseSensitivity * drugWeight * _Dt);
-    vel.xz += alpha * (_MouseVelocityXZ - vel.xz);
+    if (_MouseDragActive) {
+        float dist = length(_MousePositionXZ.xy - position.xz);
+        float R = _MouseRadius * _AreaSize;
+        float drugWeight = pow(max(0, 1 - dist * dist / (R * R)), 2);
+        float alpha = 1.0 - exp(-_MouseSensitivity * drugWeight * _Dt);
+        vel.xz += alpha * (_MouseVelocityXZ - vel.xz);
+    }
 
     // コーヒーとの界面での摩擦
     float frictionWeight = (1 - clamp(position.y / 2 / _Dx, 0, 1));

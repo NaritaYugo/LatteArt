@@ -1,7 +1,5 @@
 using UnityEngine;
 using System.Runtime.InteropServices;
-using UnityEngine.Rendering;
-using Unity.Collections;
 
 public class MpmManager : MonoBehaviour
 {
@@ -17,32 +15,26 @@ public class MpmManager : MonoBehaviour
         public Vector3 S1, S2, S3;
     }
 
-    public class MpmCurrent
+    public class DrawData
     {
         public ComputeBuffer particles;
         public ComputeBuffer argsBuffer;
         public Mesh mesh;
         public float areaSize;
-        public Vector2 MouseUV;
-        public GraphicsBuffer rayCastBuffer;
     }
-
-    public static MpmCurrent Current { get; private set; }
-
-    private Vector3 foamHitWS;
-    private bool hasFoamHit;
 
     private int activeParticles;
     private uint[] args;
     private int GenerateParticles, ClearGrid, P2G, UpdateGrid, G2P;
     private ComputeBuffer particles, argsBuffer;
     private RenderTexture scaledMomentumX, scaledMomentumY, scaledMomentumZ, scaledMass, velocity;
-    private MouseRayCast mouseRayCast;
     [SerializeField] private SimlationSettings setting = new();
+
+    private FoamCameraBinding binding;
 
     void Start()
     {   
-        mouseRayCast = gameObject.AddComponent<MouseRayCast>();
+        binding = Camera.main.GetComponent<FoamCameraBinding>();
 
         GenerateParticles = cs.FindKernel("GenerateParticles");
         ClearGrid = cs.FindKernel("ClearGrid");
@@ -59,13 +51,6 @@ public class MpmManager : MonoBehaviour
 
         InitializeComputeBuffer();
         InitializeArgsBuffer();
-
-        Current = new MpmCurrent() {
-            particles = particles,
-            argsBuffer = argsBuffer,
-            mesh = mesh,
-            areaSize = setting.areaSize
-        };
 
         setting.SetToComputeShader(cs);
     }
@@ -103,29 +88,39 @@ public class MpmManager : MonoBehaviour
         argsBuffer = new ComputeBuffer(1, args.Length * sizeof(uint), ComputeBufferType.IndirectArguments);
         argsBuffer.SetData(args);
     }
-    
 
     void Update()
     {   
-        float size = setting.areaSize;
-        Vector2 centerAxis = Vector2.one * (size * 0.5f);
-        Vector2 mousePosSimulation = mouseRayCast.MousePos + centerAxis;
-        cs.SetFloats("_MousePositionXZ", mousePosSimulation.x, mousePosSimulation.y);
-        cs.SetFloats("_MouseVelocityXZ", mouseRayCast.MouseVel.x, mouseRayCast.MouseVel.y);
-
-        Current.MouseUV = mouseRayCast.MouseUV;
-
         cs.SetFloat("_Dt", Time.deltaTime / setting.substeps);
 
-        if (mouseRayCast.IsMouseRightPressed)
+        FoamInteraction.MouseData mouseData;
+        bool mouseHit = binding.FoamInteraction.TryGetMouseData(out mouseData);
+
+        bool dragging = mouseHit && mouseData.isLeftButtonPressed;
+        cs.SetInt("_MouseDragActive", dragging ? 1 : 0);
+        if (dragging)
         {
-            float mouseDist = (mousePosSimulation - centerAxis).magnitude;
+            Vector2 posXZ = mouseData.mousePosY0Plane + Vector2.one * (setting.areaSize * 0.5f);
+
+            cs.SetFloats("_MousePositionXZ", posXZ.x, posXZ.y);
+            cs.SetFloats("_MouseVelocityXZ", mouseData.mouseVelY0Plane.x, mouseData.mouseVelY0Plane.y);
+        }
+
+        bool generating = mouseHit && mouseData.isRightButtonPressed;
+        if (generating)
+        {
+            float size = setting.areaSize;
+            Vector2 centerAxis = Vector2.one * (size * 0.5f);
+            float radius = setting.particleGenerationRadius * size;
+            Vector3 spawnCenter = mouseData.mousePosFoamOrY0 + new Vector3(size * 0.5f, radius + 0.05f, size * 0.5f);
+            float mouseDist = (new Vector2(spawnCenter.x, spawnCenter.z) - centerAxis).magnitude;
             float spawnLimit = (0.45f - setting.particleGenerationRadius) * size;
 
-            if (mouseDist <= spawnLimit) {
+            if (mouseDist <= spawnLimit && spawnCenter.y + radius <= size) {
                 int particlesToGenerate = (int)(setting.particleGenerationRate * Time.deltaTime);
                 particlesToGenerate = Mathf.Min(particlesToGenerate, setting.particleCapacity - activeParticles);
 
+                cs.SetFloats("_FoamHitPos", spawnCenter.x, spawnCenter.y, spawnCenter.z);
                 cs.SetInt("_ParticlesToGenerate", particlesToGenerate);
                 cs.SetBuffer(GenerateParticles, "_Particles", particles);
                 Run1D(GenerateParticles, particlesToGenerate);
@@ -158,24 +153,6 @@ public class MpmManager : MonoBehaviour
             Run1D(G2P, activeParticles);
         }
 
-        AsyncGPUReadback.Request(Current.rayCastBuffer, OnCompleteReadBack);
-    }
-
-    void OnCompleteReadBack(AsyncGPUReadbackRequest request)
-    {
-        if (request.hasError) return;
-
-        NativeArray<Vector4> data = request.GetData<Vector4>();
-        foamHitWS = data[0];
-        hasFoamHit = data[0].w > 0.5;
-    }
-
-    void OnDrawGizmos()
-    {
-        if (!hasFoamHit) return;
-
-        Gizmos.color = Color.magenta;
-        Gizmos.DrawWireSphere(foamHitWS, 0.08f);
     }
 
     void SetScaledTextures(int kernelID)
@@ -194,9 +171,30 @@ public class MpmManager : MonoBehaviour
         cs.Dispatch(kernelID, tg, tg, tg);
     }
 
+    public bool TryGetDrawData(out DrawData drawData)
+    {
+        drawData = null;
+
+        if (!isActiveAndEnabled ||
+            mesh == null ||
+            particles == null || !particles.IsValid() ||
+            argsBuffer == null || !argsBuffer.IsValid())
+        {
+            return false;
+        }
+
+        drawData = new DrawData
+        {
+            particles = particles,
+            argsBuffer = argsBuffer,
+            mesh = mesh,
+            areaSize = setting.areaSize
+        };
+        return true;
+    }
+
     void OnDestroy()
     {
-        Current = null;
         ReleaseTexture(scaledMomentumX, scaledMomentumY, scaledMomentumZ, scaledMass, velocity);
         particles?.Release();
         argsBuffer?.Release();
