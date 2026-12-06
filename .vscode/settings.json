@@ -54,7 +54,12 @@
         "ProjectSettings/": true,
         "UserSettings/": true,
         "temp/": true,
-        "Temp/": true
+        "Temp/": true,
+        "*.slnx/": true,
+        "Assets/Materials/": true,
+        "Assets/Models/": true,
+        "Assets/Scenes/": true,
+        "Assets/Settings/": true,
     },
     "files.associations": {
         "*.asset": "yaml",

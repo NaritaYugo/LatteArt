@@ -76,6 +76,7 @@ MonoBehaviour:
   thicknessUBlurMaterial: {fileID: 2100000, guid: aa6957f866e089c408d2be6fb611337f, type: 2}
   thicknessVBlurMaterial: {fileID: 2100000, guid: 0931a7a39465eed448a03b89f6b9fa5f, type: 2}
   reconstructMaterial: {fileID: 2100000, guid: 6172b32198f733c4585e09aba0d97687, type: 2}
+  rayCastShader: {fileID: 7200000, guid: a326fd16d2132f142820dd55de280195, type: 3}
   ssfrSettings:
     particleScale: 0.05
     blurWeightScreen: 10

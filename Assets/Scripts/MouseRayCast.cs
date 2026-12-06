@@ -6,6 +6,7 @@ public class MouseRayCast : MonoBehaviour
     private Camera mainCamera;
     private Vector2 prevMousePos;
     public Vector2 MousePos {get; private set;} = new(-1e10f, -1e10f);
+    public Vector2 MouseUV {get; private set;} = new(-1e10f, -1e10f);
     public Vector2 MouseVel {get; private set;} = Vector2.zero;
     public bool IsMouseRightPressed {get; private set;} = false;
 
@@ -17,6 +18,8 @@ public class MouseRayCast : MonoBehaviour
     void Update()
     {
         if (Mouse.current == null) return;
+
+        MouseUV = mainCamera.ScreenToViewportPoint(Mouse.current.position.ReadValue());
         
         if (Mouse.current.leftButton.isPressed)
         {

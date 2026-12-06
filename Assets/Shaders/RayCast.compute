@@ -1,0 +1,31 @@
+#pragma kernel Main
+
+#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+float2 _MouseUV;
+float _FarClip;
+
+Texture2D<float> _Depth;
+RWStructuredBuffer<float4> _Output; // (交点.xyz, hit); bool hit = step(float hit, 0.5)
+
+float3 ReconstructVS(float2 uv, float depth)
+{
+    float4 clipPos = ComputeClipSpacePosition(uv, UNITY_NEAR_CLIP_VALUE);
+    float4 viewPos = mul(UNITY_MATRIX_I_P, clipPos);
+    return viewPos.xyz * (depth / -viewPos.z);
+}
+
+[numthreads(1,1,1)]
+void Main (uint3 id : SV_DispatchThreadID)
+{
+    int2 texSize;
+    _Depth.GetDimensions(texSize.x, texSize.y);
+    float depth = _Depth.Load(int3(_MouseUV * texSize, 0));
+    if (depth >= _FarClip) {
+        _Output[0] = float4(0, 0, 0, 0);
+        return;
+    }
+
+    float3 hitPosVS = ReconstructVS(_MouseUV, depth);
+    _Output[0] = float4(TransformViewToWorld(hitPosVS), 1);
+}

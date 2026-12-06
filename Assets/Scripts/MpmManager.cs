@@ -1,5 +1,7 @@
 using UnityEngine;
 using System.Runtime.InteropServices;
+using UnityEngine.Rendering;
+using Unity.Collections;
 
 public class MpmManager : MonoBehaviour
 {
@@ -21,9 +23,14 @@ public class MpmManager : MonoBehaviour
         public ComputeBuffer argsBuffer;
         public Mesh mesh;
         public float areaSize;
+        public Vector2 MouseUV;
+        public GraphicsBuffer rayCastBuffer;
     }
 
     public static MpmCurrent Current { get; private set; }
+
+    private Vector3 foamHitWS;
+    private bool hasFoamHit;
 
     private int activeParticles;
     private uint[] args;
@@ -106,6 +113,8 @@ public class MpmManager : MonoBehaviour
         cs.SetFloats("_MousePositionXZ", mousePosSimulation.x, mousePosSimulation.y);
         cs.SetFloats("_MouseVelocityXZ", mouseRayCast.MouseVel.x, mouseRayCast.MouseVel.y);
 
+        Current.MouseUV = mouseRayCast.MouseUV;
+
         cs.SetFloat("_Dt", Time.deltaTime / setting.substeps);
 
         if (mouseRayCast.IsMouseRightPressed)
@@ -148,6 +157,25 @@ public class MpmManager : MonoBehaviour
             cs.SetTexture(G2P, "_Velocity", velocity);
             Run1D(G2P, activeParticles);
         }
+
+        AsyncGPUReadback.Request(Current.rayCastBuffer, OnCompleteReadBack);
+    }
+
+    void OnCompleteReadBack(AsyncGPUReadbackRequest request)
+    {
+        if (request.hasError) return;
+
+        NativeArray<Vector4> data = request.GetData<Vector4>();
+        foamHitWS = data[0];
+        hasFoamHit = data[0].w > 0.5;
+    }
+
+    void OnDrawGizmos()
+    {
+        if (!hasFoamHit) return;
+
+        Gizmos.color = Color.magenta;
+        Gizmos.DrawWireSphere(foamHitWS, 0.08f);
     }
 
     void SetScaledTextures(int kernelID)

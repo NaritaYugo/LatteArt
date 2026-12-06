@@ -3,6 +3,8 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.Rendering.RenderGraphModule;
+using Unity.Mathematics;
+using System.Runtime.InteropServices;
 
 public class FoamDepthFeature : ScriptableRendererFeature
 {
@@ -14,11 +16,16 @@ public class FoamDepthFeature : ScriptableRendererFeature
     [SerializeField] private Material thicknessUBlurMaterial;
     [SerializeField] private Material thicknessVBlurMaterial;
     [SerializeField] private Material reconstructMaterial;
+    [SerializeField] private ComputeShader rayCastShader;
     [SerializeField] private SsfrSettings ssfrSettings = new();
+
+    public GraphicsBuffer rayCastBuffer;
     
     // パス作成と、描画タイミングの設定
     public override void Create()
     {
+        rayCastBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, Marshal.SizeOf(typeof(Vector4)));
+
         m_ScriptablePass = new FoamDepthPass(){
             renderPassEvent = RenderPassEvent.BeforeRenderingTransparents,
             depthMaterial = depthMaterial,
@@ -27,7 +34,9 @@ public class FoamDepthFeature : ScriptableRendererFeature
             depthVBlurMaterial = depthVBlurMaterial,
             thicknessUBlurMaterial = thicknessUBlurMaterial,
             thicknessVBlurMaterial = thicknessVBlurMaterial,
-            reconstructMaterial = reconstructMaterial
+            reconstructMaterial = reconstructMaterial,
+            rayCastShader = rayCastShader,
+            rayCastBuffer = rayCastBuffer
         };
 
         ssfrSettings.SetToMaterial(depthMaterial);
@@ -37,6 +46,7 @@ public class FoamDepthFeature : ScriptableRendererFeature
         ssfrSettings.SetToMaterial(thicknessUBlurMaterial);
         ssfrSettings.SetToMaterial(thicknessVBlurMaterial);
         ssfrSettings.SetToMaterial(reconstructMaterial);
+
     }
 
     // パスの登録
@@ -48,10 +58,16 @@ public class FoamDepthFeature : ScriptableRendererFeature
         thicknessUBlurMaterial.SetFloat("_FarClip", renderingData.cameraData.camera.farClipPlane);
         thicknessVBlurMaterial.SetFloat("_FarClip", renderingData.cameraData.camera.farClipPlane);
         reconstructMaterial.SetFloat("_FarClip", renderingData.cameraData.camera.farClipPlane);
+        m_ScriptablePass.farClip = renderingData.cameraData.camera.farClipPlane;
 
         m_ScriptablePass.ConfigureInput(ScriptableRenderPassInput.Color);
         
         renderer.EnqueuePass(m_ScriptablePass);
+    }
+
+    void OnDestroy()
+    {
+        rayCastBuffer?.Release();
     }
 
     class FoamDepthPass : ScriptableRenderPass
@@ -63,6 +79,9 @@ public class FoamDepthFeature : ScriptableRendererFeature
         public Material thicknessUBlurMaterial;
         public Material thicknessVBlurMaterial;
         public Material reconstructMaterial;
+        public ComputeShader rayCastShader;
+        public GraphicsBuffer rayCastBuffer;
+        public float farClip;
         readonly MaterialPropertyBlock particleProperties = new();
         static readonly int FoamThicknessId = Shader.PropertyToID("_FoamThicknessTexture");
 
@@ -82,6 +101,15 @@ public class FoamDepthFeature : ScriptableRendererFeature
             public Material material;
         }
 
+        public class ComputeData
+        {
+            public TextureHandle source;
+            public BufferHandle destination;
+            public ComputeShader shader;
+            public float farClip;
+            public Vector2 mouseUV;
+        }
+
         // テクスチャの作成
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
         {
@@ -90,6 +118,7 @@ public class FoamDepthFeature : ScriptableRendererFeature
 
             if (MpmManager.Current == null) return;
             particleProperties.SetFloat("_AreaSize", MpmManager.Current.areaSize);
+            MpmManager.Current.rayCastBuffer = rayCastBuffer;
 
             var depthRawTex = CreateTexture("FoamDepthRaw", 2, new Color(cameraData.camera.farClipPlane, 0, 0, 0));
             var depthTempTex = CreateTexture("FoamDepthTemp", 2);
@@ -98,6 +127,7 @@ public class FoamDepthFeature : ScriptableRendererFeature
             var thicknessRawTex = CreateTexture("FoamThicknessRaw", 2, new Color(0, 0, 0, 0));
             var thicknessTempTex = CreateTexture("FoamThicknessTemp", 2);
             var thicknessSmoothedTex = CreateTexture("FoamThicknessSmoothed", 2);
+
 
             // 粒子の深度を書く
             using (var builder = renderGraph.AddRasterRenderPass<Buf2TexData>("DepthPass", out var passData))
@@ -129,11 +159,26 @@ public class FoamDepthFeature : ScriptableRendererFeature
                 );
             }
 
+            // ぼかし
             Tex2TexPath("DepthBlurUPass", depthRawTex, depthTempTex, depthUBlurMaterial);
             Tex2TexPath("DepthBlurVPass", depthTempTex, depthSmoothedTex, depthVBlurMaterial);
 
             Tex2TexPath("ThicknessBlurUPass", thicknessRawTex, thicknessTempTex, thicknessUBlurMaterial);
             Tex2TexPath("ThicknessBlurVPass", thicknessTempTex, thicknessSmoothedTex, thicknessVBlurMaterial, true);
+
+            // マウス座標の読み戻し
+            using (var builder = renderGraph.AddComputePass("RayCastPass", out ComputeData passData))
+            {
+                passData.source = depthSmoothedTex;
+                passData.destination = renderGraph.ImportBuffer(rayCastBuffer);
+                passData.shader = rayCastShader;
+                passData.farClip = farClip;
+                passData.mouseUV = MpmManager.Current.MouseUV;
+
+                builder.UseTexture(passData.source, AccessFlags.Read);
+                builder.UseBuffer(passData.destination, AccessFlags.Write);
+                builder.SetRenderFunc((ComputeData data, ComputeGraphContext context) => ExecuteComputePass(data, context));
+            }
 
             // 法線再構築と画面表示
             using (var builder = renderGraph.AddRasterRenderPass<Tex2TexData>("ReconstructPass", out var passData))
@@ -196,6 +241,16 @@ public class FoamDepthFeature : ScriptableRendererFeature
         {
             Blitter.BlitTexture(
                 context.cmd, data.source, new Vector4(1, 1, 0, 0), data.material, 0);
+        }
+
+        static void ExecuteComputePass(ComputeData data, ComputeGraphContext context)
+        {
+            int kernel = data.shader.FindKernel("Main");
+            context.cmd.SetComputeFloatParams(data.shader, "_MouseUV", data.mouseUV.x, data.mouseUV.y);
+            context.cmd.SetComputeFloatParam(data.shader, "_FarClip", data.farClip);
+            context.cmd.SetComputeTextureParam(data.shader, kernel, "_Depth", data.source);
+            context.cmd.SetComputeBufferParam(data.shader, kernel, "_Output", data.destination);
+            context.cmd.DispatchCompute(data.shader, kernel, 1, 1, 1);
         }
     }
 }
