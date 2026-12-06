@@ -11,12 +11,15 @@ public class FoamInteraction : MonoBehaviour
     private Camera mainCamera;
     private Vector2 prevMousePosY0Plane;
     private Vector2 mousePosY0Plane;
+    private Vector2 mousePosFoamPlane;
+    private float currFoamHeight;
     private Vector2 mouseVelY0Plane;
     private Vector2 mouseUV;
     private Vector3 foamHitWS;
     private bool isLeftButtonPressed;
     private bool isRightButtonPressed;
     private bool hasFoamHit;
+    private bool hasFoamPlaneHit;
     private bool hasY0Hit;
 
     void Awake()
@@ -41,10 +44,10 @@ public class FoamInteraction : MonoBehaviour
 
         mouseData.mouseVelY0Plane = mouseVelY0Plane;
 
-        if (!hasY0Hit) return false;
+        if (!hasY0Hit || !hasFoamPlaneHit) return false;
 
         mouseData.mousePosY0Plane = mousePosY0Plane;
-        mouseData.mousePosFoamOrY0 = hasFoamHit ? foamHitWS : new Vector3(mousePosY0Plane.x, 0, mousePosY0Plane.y);
+        mouseData.mousePosFoamOrY0 = new Vector3(mousePosFoamPlane.x, currFoamHeight, mousePosFoamPlane.y);
         mouseData.isRightButtonPressed = isRightButtonPressed;
         mouseData.isLeftButtonPressed = isLeftButtonPressed;
 
@@ -68,7 +71,6 @@ public class FoamInteraction : MonoBehaviour
 
         mouseUV = mainCamera.ScreenToViewportPoint(Mouse.current.position.ReadValue());
 
-        hasY0Hit = RayCastToY0Plane(out mousePosY0Plane);
         if (Mouse.current.leftButton.isPressed)
         {
             if (Mouse.current.leftButton.wasPressedThisFrame)
@@ -86,18 +88,25 @@ public class FoamInteraction : MonoBehaviour
             mouseVelY0Plane = Vector2.zero;
         }
 
+        if (Mouse.current.rightButton.wasPressedThisFrame)
+        {
+            currFoamHeight = hasY0Hit ? foamHitWS.y : 0; // クリック時の高さを保存
+        }
+
         isRightButtonPressed = Mouse.current.rightButton.isPressed;
         isLeftButtonPressed = Mouse.current.leftButton.isPressed;
 
+        hasY0Hit = RayCastToXZPlane(0f, out mousePosY0Plane);
+        hasFoamPlaneHit = RayCastToXZPlane(currFoamHeight, out mousePosFoamPlane);
     }
 
-    private bool RayCastToY0Plane(out Vector2 mousePos)
+    private bool RayCastToXZPlane(float height, out Vector2 mousePos)
     {
         mousePos = Vector2.zero;
         Vector2 screenPosition = Mouse.current.position.ReadValue();
         Ray ray = mainCamera.ScreenPointToRay(screenPosition);
 
-        Plane plane = new(Vector3.up, Vector3.zero);
+        Plane plane = new(Vector3.up, new Vector3(0, height, 0));
 
         if (plane.Raycast(ray, out float enter))
         {
