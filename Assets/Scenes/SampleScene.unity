@@ -607,7 +607,7 @@ MonoBehaviour:
     areaSize: 10
     resolution: 32
     substeps: 20
-    particleMass: 0.05
+    particleMass: 0.03
     particleVolume: 0.1
     bulkModulus: 60
     shearModulus: 20

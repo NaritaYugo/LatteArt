@@ -40,3 +40,5 @@ https://blog.sge-coretech.com/entry/2024/09/11/105032
 ・各パスの SetRenderFunc()：context.cmd を使って、実際の描画コマンドを発行する
 
 https://docs.unity3d.com/ja/current/Manual/urp/writing-shaders-urp-reconstruct-world-position.html
+
+・各パスで、マテリアルを使って、テクスチャからテクスチャに書き移していく

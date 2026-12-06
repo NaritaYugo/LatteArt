@@ -1,4 +1,4 @@
-Shader "Ssfr/DebugShader"
+Shader "Ssfr/ReconstructShader"
 {
     Properties
     {
@@ -11,6 +11,8 @@ Shader "Ssfr/DebugShader"
             "RenderType" = "Opaque"
             "RenderPipeline" = "UniversalPipeline"
         }
+
+        Blend SrcAlpha OneMinusSrcAlpha
 
         ZWrite Off
         ZTest Always
@@ -28,8 +30,6 @@ Shader "Ssfr/DebugShader"
 
             TEXTURE2D_X(_FoamThicknessTexture);
 
-            float _DebugFar;
-            float _DebugNear;
             float _FarClip;
 
             CBUFFER_START(UnityPerMaterial)
@@ -45,39 +45,44 @@ Shader "Ssfr/DebugShader"
                 return viewPos.xyz * (depth / -viewPos.z);
             }
 
-            float3 GetPos(Varyings IN, int2 offset) {
+            float3 GetPos(Varyings IN, int2 offset, out float depth) {
                 float2 offsetF = offset * _BlitTexture_TexelSize.xy;
-                float depth = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, IN.texcoord + offsetF).r;
+                depth = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, IN.texcoord + offsetF).r;
                 return ReconstructVS(IN.texcoord + offsetF, depth);
             }
 
             half4 frag(Varyings IN) : SV_Target
             {
-                // 粒子が無いor薄い場合の背景透過
-                float depthC = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, IN.texcoord).r;
-                float thickness = SAMPLE_TEXTURE2D_X(_FoamThicknessTexture, sampler_PointClamp, IN.texcoord).r;
-                if (depthC >= _FarClip || thickness <= 1.05) discard;
+                float depthC, depthL, depthR, depthB, depthT;
+                float3 pC = GetPos(IN, int2(0, 0), depthC);
+                float3 pL = GetPos(IN, int2(-1, 0), depthL);
+                float3 pR = GetPos(IN, int2(1, 0), depthR);
+                float3 pB = GetPos(IN, int2(0, -1), depthB);
+                float3 pT = GetPos(IN, int2(0, 1), depthT);
+
+                // 粒子が無い場合の背景透過
+                if (depthC >= _FarClip) discard;
 
                 // 手前に物がある場合の遮蔽
                 float2 screenUV = IN.positionCS.xy / _ScaledScreenParams.xy;
                 float sceneDepth = LinearEyeDepth(SampleSceneDepth(screenUV), _ZBufferParams);
                 if (depthC > sceneDepth) discard;
 
-                float3 pC = GetPos(IN, int2(0, 0));
-                float3 pL = GetPos(IN, int2(-1, 0));
-                float3 pR = GetPos(IN, int2(1, 0));
-                float3 pB = GetPos(IN, int2(0, -1));
-                float3 pT = GetPos(IN, int2(0, 1));
+                float3 tX;
+                if (depthL >= _FarClip) tX = pR - pC;
+                else if (depthR >= _FarClip) tX = pC - pL;
+                else if (abs(pR.z - pC.z) < abs(pC.z - pL.z)) tX = pR - pC;
+                else tX = pC - pL;
 
-                float3 tX = abs(pR.z - pC.z) < abs(pC.z - pL.z)
-                    ? float3(pR - pC)
-                    : float3(pC - pL);
-
-                float3 tY = abs(pT.z - pC.z) < abs(pC.z - pB.z)
-                    ? float3(pT - pC)
-                    : float3(pC - pB);
+                float3 tY;
+                if (depthB >= _FarClip) tY = pT - pC;
+                else if (depthT >= _FarClip) tY = pC - pB;
+                else if (abs(pT.z - pC.z) < abs(pC.z - pB.z)) tY = pT - pC;
+                else tY = pC - pB;
 
                 float3 normal = normalize(cross(tX, tY));
+                if ((depthL >= _FarClip && depthR >= _FarClip) || (depthB >= _FarClip && depthT >= _FarClip))
+                    normal = normalize(-pC);
 
                 if (dot(normal, -pC) < 0) normal *= -1;
 
@@ -86,6 +91,9 @@ Shader "Ssfr/DebugShader"
                 float brightness = max(0, dot(normal, lightDir));
 
                 half4 color = _CreamColor * (0.35 + 0.65 * brightness);
+
+                float thickness = SAMPLE_TEXTURE2D_X(_FoamThicknessTexture, sampler_PointClamp, IN.texcoord).r;
+                color.a = smoothstep(1.05,  1.25, thickness);
 
                 return color;
             }

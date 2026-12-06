@@ -1,9 +1,7 @@
 Shader "Ssfr/DepthShader"
 {
     Properties
-    {
-        _Scale("Particle Scale", Range(0.0, 1.0)) = 0.04
-    }
+    {}
 
     SubShader
     {
@@ -49,9 +47,9 @@ Shader "Ssfr/DepthShader"
 
             // 粒子の位置・速度データの受け取り
             StructuredBuffer<Particle> Result;
+            float _Scale;
 
             CBUFFER_START(UnityPerMaterial)
-                float _Scale;
                 float _AreaSize;
             CBUFFER_END
 

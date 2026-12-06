@@ -2,6 +2,7 @@ Shader "Ssfr/BlurVShader"
 {
     Properties
     {
+        _IsDepth("Is Depth <Depth: 1; Thickness: 0>", int) = 1
     }
 
     SubShader
@@ -25,8 +26,13 @@ Shader "Ssfr/BlurVShader"
             float _DebugNear;
             float _SigmaS;
             float _SigmaD;
-            int _BlurRange;
+            int _DepthBlurRange;
+            int _ThicknessBlurRange;
             float _FarClip;
+
+            CBUFFER_START(UnityPerMaterial)
+                int _IsDepth;
+            CBUFFER_END
 
             // Blit.hlsl Vert
 
@@ -40,8 +46,10 @@ Shader "Ssfr/BlurVShader"
                 float sumWeightDepth = 0;
                 float sumWeight = 0;
 
+                int blurRange = _IsDepth ? _DepthBlurRange : _ThicknessBlurRange;
+
                 [loop]
-                for (int i = -_BlurRange; i <= _BlurRange; ++i) {
+                for (int i = -blurRange; i <= blurRange; ++i) {
                     float2 offsetV = float2(0, i) * _BlitTexture_TexelSize.xy;
                     float target = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, IN.texcoord + offsetV).r;
                     if (target >= _FarClip) continue;

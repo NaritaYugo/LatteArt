@@ -4,19 +4,19 @@ using UnityEngine;
 [Serializable]
 public class SsfrSettings
 {
-    [Header("Simulation Size")]
-    public float debugNearClipDepth = 1f;
-    public float debugFarClipDepth = 3f;
+    [Header("Blur Settings")]
+    public float particleScale = 0.03f;
     public float blurWeightScreen = 1.5f;
     public float blurWeightDepth = 0.01f;
-    public int blurRange = 3;
+    public int depthBlurRange = 5;
+    public int thicknessBlurRange = 1;
 
     public void SetToMaterial(Material mat)
     {
-        mat.SetFloat("_DebugNear", debugNearClipDepth);
-        mat.SetFloat("_DebugFar", debugFarClipDepth);
+        mat.SetFloat("_Scale", particleScale);
         mat.SetFloat("_SigmaS", blurWeightScreen);
         mat.SetFloat("_SigmaD", blurWeightDepth);
-        mat.SetInt("_BlurRange", blurRange);
+        mat.SetInt("_DepthBlurRange", depthBlurRange);
+        mat.SetInt("_ThicknessBlurRange", thicknessBlurRange);
     }
 }

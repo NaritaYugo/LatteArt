@@ -7,8 +7,8 @@ Material:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: Ssfr_BlurU
-  m_Shader: {fileID: 4800000, guid: 1afa68eb86a27604a9626553eb16651c, type: 3}
+  m_Name: Ssfr_DepthBlurV
+  m_Shader: {fileID: 4800000, guid: 69f0ff921b1ba1045b8daa12c5dcfc94, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
