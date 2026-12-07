@@ -13,6 +13,7 @@
 #pragma kernel DeltaPosP2G
 #pragma kernel NormalizeDeltaPos
 #pragma kernel DrawToGrid
+#pragma kernel SetWhiteToDrawTexture
 
 struct Particle{
     float3 position;
@@ -42,6 +43,7 @@ float2 _MousePositionXZ;
 float2 _MouseVelocityXZ;
 float3 _FoamHitPos;
 int _HasFormHit;
+float3 _BrushHitPosMpm;
 int _MouseDragActive;
 int _ParticlesToGenerate;
 float _ParticleGenerationRadius;
@@ -53,7 +55,10 @@ RWTexture3D<int> _ScaledMomentumX, _ScaledMomentumY, _ScaledMomentumZ, _ScaledMa
 RWTexture3D<int> _ScaledDeltaPosX, _ScaledDeltaPosY, _ScaledDeltaPosZ, _ScaledDeltaPosWeight;
 RWTexture3D<float4> _Velocity;
 RWTexture3D<float4> _DeltaPos;
+Texture3D<float4> _DeltaPosRead;
 RWTexture3D<half4> _Paint;
+
+SamplerState sampler_linear_clamp;
 
 inline float3 Hash33(float3 p) {
     p = frac(p * float3(.1031, .1030, .0973));
@@ -280,7 +285,7 @@ void G2P (uint3 id : SV_DispatchThreadID)
 [numthreads(8,8,8)]
 void ClearPaintGrid (uint3 id : SV_DispatchThreadID)
 {
-    if (any(id >= (uint)_PaintTexResolution)) return;
+    if (any(id >= (uint)_GridNodes)) return;
     _ScaledDeltaPosX[id] = 0;
     _ScaledDeltaPosY[id] = 0;
     _ScaledDeltaPosZ[id] = 0;
@@ -332,7 +337,7 @@ void DeltaPosP2G (uint3 id : SV_DispatchThreadID)
 [numthreads(8,8,8)]
 void NormalizeDeltaPos (uint3 id : SV_DispatchThreadID)
 {
-    if (any(id >= (uint3)_PaintTexResolution)) return;
+    if (any(id >= (uint)_GridNodes)) return;
     int scaledWeight = _ScaledDeltaPosWeight[id];
 
     if (scaledWeight <= 0){
@@ -351,17 +356,25 @@ void DrawToGrid (uint3 id : SV_DispatchThreadID)
 {
     if (any(id >= (uint3)_PaintTexResolution)) return;
 
-    float3 hitPosBasePos = _FoamHitPos - _DeltaPos[id].xyz;
-
-    float3 thisPosMpm = (float3)id / (float3)_PaintTexResolution;
-
-    if (length(hitPosBasePos - thisPosMpm) <= 0.1f) {
-        half4 _Color = half4(0, 0, 0, 1);
-        _Paint[id] = _Color;
+    if (!_IsElasticPhase) {
+        _Paint[id] = half4(1, 1, 1, 1);
+        return;
     }
 
-    uint3 cell = id / 4;
-    
-    half col = (cell.x + cell.y + cell.z) & 1u;
-    _Paint[id] = half4(col, 0, col, 1);
+    float3 uvw = (_BrushHitPosMpm / _Dx + 1.5) / _GridNodes;
+    float3 delta = _DeltaPosRead.SampleLevel(sampler_linear_clamp, uvw, 0).xyz;
+    float3 brushBase = _BrushHitPosMpm - delta;
+
+    float3 voxelBase = ((float3)id + 0.5) * (_AreaSize / _PaintTexResolution);
+
+    if (distance(voxelBase, brushBase) <= 0.1)
+        _Paint[id] = half4(0, 0, 0, 1);
+}
+
+[numthreads(8,8,8)]
+void SetWhiteToDrawTexture (uint3 id : SV_DispatchThreadID)
+{
+    if (any(id >= (uint3)_PaintTexResolution)) return;
+
+    _Paint[id] = half4(1, 1, 1, 1);
 }

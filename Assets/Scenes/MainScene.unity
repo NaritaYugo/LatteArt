@@ -1117,17 +1117,20 @@ MonoBehaviour:
     areaSize: 10
     resolution: 32
     substeps: 20
+    paintResolution: 128
     particleMass: 0.05
     particleVolume: 0.1
-    bulkModulus: 20
-    shearModulus: 5
-    yieldStress: 1
+    bulkModulus: 60
+    shearModulus: 20
+    yieldStress: 3
     plasticViscosity: 0.25
     frictionSensitivity: 50
     mouseSensitivity: 1
     mouseRadius: 0.5
     particleGenerationRate: 1000
     particleGenerationRadius: 0.1
+  isPaintPhase: 0
+  painting: 0
 --- !u!4 &1966537782
 Transform:
   m_ObjectHideFlags: 0

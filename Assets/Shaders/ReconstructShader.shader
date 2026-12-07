@@ -95,10 +95,8 @@ Shader "Ssfr/ReconstructShader"
                 float3 lightDir = TransformWorldToViewDir(normalize(mainLight.direction), true);
                 float brightness = max(0, dot(normal, lightDir));
 
-                half4 color = _CreamColor * (0.35 + 0.65 * brightness);
-
                 float thickness = SAMPLE_TEXTURE2D_X(_FoamThicknessTexture, sampler_PointClamp, IN.texcoord).r;
-                color.a = smoothstep(1.05,  1.25, thickness);
+                float alpha = smoothstep(1.05,  1.25, thickness);
 
                 float halfArea = 0.5 * _AreaSize;
                 float3 posMpm = TransformViewToWorld(pC) + float3(halfArea, 0, halfArea);
@@ -108,7 +106,9 @@ Shader "Ssfr/ReconstructShader"
                 float3 basePos = posMpm - deltaPos;
                 float3 paintRGB = SAMPLE_TEXTURE3D(_FoamPaint, sampler_LinearClamp, basePos / _AreaSize).rgb;
 
-                return float4(paintRGB, color.a);
+                half3 shaded = paintRGB * (0.35 + 0.65 * brightness);
+
+                return float4(shaded, alpha);
             }
 
             

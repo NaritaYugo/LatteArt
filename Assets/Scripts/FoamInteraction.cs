@@ -21,6 +21,7 @@ public class FoamInteraction : MonoBehaviour
     private bool hasFoamHit;
     private bool hasFoamPlaneHit;
     private bool hasY0Hit;
+    private bool waitingAsync;
 
     void Awake()
     {
@@ -54,6 +55,14 @@ public class FoamInteraction : MonoBehaviour
         return true;
     }
 
+    public bool TryGetFoamHit(out Vector3 _foamHitWS)
+    {
+        _foamHitWS = new();
+        if (!hasFoamHit) return false;
+        _foamHitWS = foamHitWS;
+        return true;
+    }
+
     public bool TryGetMouseUV(out Vector2 mousePosVpS)
     {
         mousePosVpS = new ();
@@ -67,7 +76,10 @@ public class FoamInteraction : MonoBehaviour
     {
         if (Mouse.current == null) return;
 
-        AsyncGPUReadback.Request(rayCastBuffer, OnCompleteReadBack);
+        if (!waitingAsync) {
+            AsyncGPUReadback.Request(rayCastBuffer, OnCompleteReadBack);
+            waitingAsync = true;
+        }
 
         mouseUV = mainCamera.ScreenToViewportPoint(Mouse.current.position.ReadValue());
 
@@ -119,6 +131,7 @@ public class FoamInteraction : MonoBehaviour
 
     void OnCompleteReadBack(AsyncGPUReadbackRequest request)
     {
+        waitingAsync = false;
         if (request.hasError) return;
 
         NativeArray<Vector4> data = request.GetData<Vector4>();
