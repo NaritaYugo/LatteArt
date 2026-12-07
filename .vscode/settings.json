@@ -60,6 +60,7 @@
         "Assets/Models/": true,
         "Assets/Scenes/": true,
         "Assets/Settings/": true,
+        "Assets/TextMesh Pro/": true
     },
     "files.associations": {
         "*.asset": "yaml",

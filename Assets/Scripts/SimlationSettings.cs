@@ -9,6 +9,7 @@ public class SimlationSettings
     public float areaSize = 1f;
     public int resolution = 32;
     public int substeps = 20;
+    public int paintResolution = 128;
     [Header("Behaviour")]
     public float particleMass = 0.1f;
     public float particleVolume = 0.1f;
@@ -40,5 +41,6 @@ public class SimlationSettings
         cs.SetFloat("_MouseRadius", mouseRadius);
         cs.SetFloat("_ParticleGenerationRate", particleGenerationRate);
         cs.SetFloat("_ParticleGenerationRadius", particleGenerationRadius);
+        cs.SetFloat("_PaintTexResolution", paintResolution);
     }
 }

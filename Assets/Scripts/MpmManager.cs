@@ -1,5 +1,7 @@
 using UnityEngine;
 using System.Runtime.InteropServices;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering;
 
 public class MpmManager : MonoBehaviour
 {
@@ -21,14 +23,23 @@ public class MpmManager : MonoBehaviour
         public ComputeBuffer argsBuffer;
         public Mesh mesh;
         public float areaSize;
+        public int resolution;
+        public RTHandle paintHandle;
+        public RTHandle deltaPosHandle;
     }
 
     private int activeParticles;
     private uint[] args;
-    private int GenerateParticles, ClearGrid, P2G, UpdateGrid, G2P;
-    private ComputeBuffer particles, argsBuffer;
-    private RenderTexture scaledMomentumX, scaledMomentumY, scaledMomentumZ, scaledMass, velocity;
+    private int GenerateParticles, ClearGrid, P2G, UpdateGrid, G2P, BeginPaint, DrawToGrid, 
+        ClearPaintGrid, DeltaPosP2G, NormalizeDeltaPos;
+    private ComputeBuffer particles, fixedPosition, argsBuffer;
+    private RenderTexture scaledMomentumX, scaledMomentumY, scaledMomentumZ, scaledMass, velocity,
+        scaledDeltaPosX, scaledDeltaPosY, scaledDeltaPosZ, scaledDeltaPosWeight, deltaPos;
+    private RenderTexture paint;
+    private RTHandle paintHandle, deltaPosHandle;
     [SerializeField] private SimlationSettings setting = new();
+
+    public bool isPaintPhase = false; // TODO:クラス分け 
 
     private FoamCameraBinding binding;
 
@@ -41,27 +52,47 @@ public class MpmManager : MonoBehaviour
         P2G = cs.FindKernel("P2G");
         UpdateGrid = cs.FindKernel("UpdateGrid");
         G2P = cs.FindKernel("G2P");
+        BeginPaint = cs.FindKernel("BeginPaint");
+        ClearPaintGrid = cs.FindKernel("ClearPaintGrid");
+        DeltaPosP2G = cs.FindKernel("DeltaPosP2G");
+        NormalizeDeltaPos = cs.FindKernel("NormalizeDeltaPos");
+        DrawToGrid = cs.FindKernel("DrawToGrid");
+
         cs.SetInt("_ActiveParticles", activeParticles);
 
-        scaledMomentumX = CreateRT(RenderTextureFormat.RInt);
-        scaledMomentumY = CreateRT(RenderTextureFormat.RInt);
-        scaledMomentumZ = CreateRT(RenderTextureFormat.RInt);
-        scaledMass = CreateRT(RenderTextureFormat.RInt);
-        velocity = CreateRT(RenderTextureFormat.ARGBFloat);
+        scaledMomentumX = CreateRT(setting.resolution + 3, RenderTextureFormat.RInt);
+        scaledMomentumY = CreateRT(setting.resolution + 3, RenderTextureFormat.RInt);
+        scaledMomentumZ = CreateRT(setting.resolution + 3, RenderTextureFormat.RInt);
+        scaledMass = CreateRT(setting.resolution + 3, RenderTextureFormat.RInt);
+        velocity = CreateRT(setting.resolution + 3, RenderTextureFormat.ARGBFloat);
+
+        scaledDeltaPosX = CreateRT(setting.resolution + 3, RenderTextureFormat.RInt);
+        scaledDeltaPosY = CreateRT(setting.resolution + 3, RenderTextureFormat.RInt);
+        scaledDeltaPosZ = CreateRT(setting.resolution + 3, RenderTextureFormat.RInt);
+        scaledDeltaPosWeight = CreateRT(setting.resolution + 3, RenderTextureFormat.RInt);
+        deltaPos = CreateRT(setting.resolution + 3, RenderTextureFormat.ARGBFloat);
+
+        paint = CreateRT(setting.paintResolution, RenderTextureFormat.ARGBHalf);
+
+        paintHandle = RTHandles.Alloc(paint, transferOwnership: true);
+        deltaPosHandle = RTHandles.Alloc(deltaPos, transferOwnership: true);
 
         InitializeComputeBuffer();
         InitializeArgsBuffer();
 
         setting.SetToComputeShader(cs);
+
+        cs.SetTexture(DrawToGrid, "_Paint", paint);
+        Run3D(DrawToGrid, setting.paintResolution);
     }
 
-    RenderTexture CreateRT(RenderTextureFormat renderTextureFormat)
+    RenderTexture CreateRT(int size, RenderTextureFormat renderTextureFormat)
     {
         // グリッドの頂点に配置し、左右ひとつずつ追加(27点補間のため)
-        RenderTexture rt = new (setting.resolution + 3, setting.resolution + 3, 0, renderTextureFormat)
+        RenderTexture rt = new (size, size, 0, renderTextureFormat)
         {
             dimension = UnityEngine.Rendering.TextureDimension.Tex3D,
-            volumeDepth = setting.resolution + 3,
+            volumeDepth = size,
             enableRandomWrite = true
         };
         rt.Create();
@@ -74,6 +105,8 @@ public class MpmManager : MonoBehaviour
 
         Particle[] data = new Particle[setting.particleCapacity];
         particles.SetData(data);
+
+        fixedPosition = new ComputeBuffer(setting.particleCapacity, Marshal.SizeOf(typeof(Vector3)));
     }
 
     void InitializeArgsBuffer()
@@ -93,6 +126,51 @@ public class MpmManager : MonoBehaviour
     {   
         cs.SetFloat("_Dt", Time.deltaTime / setting.substeps);
 
+        MouseInteraction();
+
+        if (activeParticles == 0) return;
+
+        for (int i = 0; i < setting.substeps; ++i)
+        {
+            SetScaledTextures(ClearGrid);
+            Run3D(ClearGrid, setting.resolution + 3);
+
+            cs.SetBuffer(P2G, "_Particles", particles);
+            SetScaledTextures(P2G);
+            Run1D(P2G, activeParticles);
+
+            SetScaledTextures(UpdateGrid);
+            cs.SetTexture(UpdateGrid, "_Velocity", velocity);
+            Run3D(UpdateGrid, setting.resolution + 3);
+
+            cs.SetBuffer(G2P, "_Particles", particles);
+            cs.SetTexture(G2P, "_Velocity", velocity);
+            Run1D(G2P, activeParticles);
+        }
+
+        SetScaledTexturesPaint(ClearPaintGrid);
+        Run3D(ClearPaintGrid, setting.paintResolution);
+
+        SetScaledTexturesPaint(DeltaPosP2G);
+        cs.SetBuffer(DeltaPosP2G, "_Particles", particles);
+        cs.SetBuffer(DeltaPosP2G, "_FixedPosition", fixedPosition);
+        Run1D(DeltaPosP2G, activeParticles);
+
+        SetScaledTexturesPaint(NormalizeDeltaPos);
+        cs.SetTexture(NormalizeDeltaPos, "_DeltaPos", deltaPos);
+        Run3D(NormalizeDeltaPos, setting.paintResolution);
+    }
+
+    public void OnBeginPaint()
+    {
+        cs.SetInt("_IsElasticPhase", 1);
+        cs.SetBuffer(BeginPaint, "_Particles", particles);
+        cs.SetBuffer(BeginPaint, "_FixedPosition", fixedPosition);
+        Run1D(BeginPaint, activeParticles);
+    }
+
+    void MouseInteraction()
+    {
         FoamInteraction.MouseData mouseData;
         bool mouseHit = binding.FoamInteraction.TryGetMouseData(out mouseData);
 
@@ -132,27 +210,6 @@ public class MpmManager : MonoBehaviour
                 argsBuffer.SetData(args);
             }
         }
-
-        if (activeParticles == 0) return;
-
-        for (int i = 0; i < setting.substeps; ++i)
-        {
-            SetScaledTextures(ClearGrid);
-            Run3D(ClearGrid, setting.resolution + 3);
-
-            cs.SetBuffer(P2G, "_Particles", particles);
-            SetScaledTextures(P2G);
-            Run1D(P2G, activeParticles);
-
-            SetScaledTextures(UpdateGrid);
-            cs.SetTexture(UpdateGrid, "_Velocity", velocity);
-            Run3D(UpdateGrid, setting.resolution + 3);
-
-            cs.SetBuffer(G2P, "_Particles", particles);
-            cs.SetTexture(G2P, "_Velocity", velocity);
-            Run1D(G2P, activeParticles);
-        }
-
     }
 
     void SetScaledTextures(int kernelID)
@@ -161,6 +218,14 @@ public class MpmManager : MonoBehaviour
         cs.SetTexture(kernelID, "_ScaledMomentumY", scaledMomentumY);
         cs.SetTexture(kernelID, "_ScaledMomentumZ", scaledMomentumZ);
         cs.SetTexture(kernelID, "_ScaledMass", scaledMass);
+    }
+
+    void SetScaledTexturesPaint(int kernelID)
+    {
+        cs.SetTexture(kernelID, "_ScaledDeltaPosX", scaledDeltaPosX);
+        cs.SetTexture(kernelID, "_ScaledDeltaPosY", scaledDeltaPosY);
+        cs.SetTexture(kernelID, "_ScaledDeltaPosZ", scaledDeltaPosZ);
+        cs.SetTexture(kernelID, "_ScaledDeltaPosWeight", scaledDeltaPosWeight);
     }
 
     void Run1D(int kernelID, int sizeX) => cs.Dispatch(kernelID, (sizeX + 64 - 1)/64, 1, 1);
@@ -188,7 +253,10 @@ public class MpmManager : MonoBehaviour
             particles = particles,
             argsBuffer = argsBuffer,
             mesh = mesh,
-            areaSize = setting.areaSize
+            areaSize = setting.areaSize,
+            paintHandle = paintHandle,
+            deltaPosHandle = deltaPosHandle,
+            resolution = setting.resolution
         };
         return true;
     }
@@ -196,7 +264,10 @@ public class MpmManager : MonoBehaviour
     void OnDestroy()
     {
         ReleaseTexture(scaledMomentumX, scaledMomentumY, scaledMomentumZ, scaledMass, velocity);
+        ReleaseTexture(scaledDeltaPosX, scaledDeltaPosY, scaledDeltaPosZ, scaledDeltaPosWeight);
+        paintHandle?.Release();
         particles?.Release();
+        fixedPosition?.Release();
         argsBuffer?.Release();
     }
 

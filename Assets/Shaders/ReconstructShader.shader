@@ -29,8 +29,13 @@ Shader "Ssfr/ReconstructShader"
             #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
 
             TEXTURE2D_X(_FoamThicknessTexture);
+            TEXTURE3D(_FoamPaint);
+            TEXTURE3D(_FoamDeltaPos);
 
             float _FarClip;
+            float _AreaSize;
+            float _Dx;
+            int _GridNodes;
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _CreamColor;
@@ -95,7 +100,15 @@ Shader "Ssfr/ReconstructShader"
                 float thickness = SAMPLE_TEXTURE2D_X(_FoamThicknessTexture, sampler_PointClamp, IN.texcoord).r;
                 color.a = smoothstep(1.05,  1.25, thickness);
 
-                return color;
+                float halfArea = 0.5 * _AreaSize;
+                float3 posMpm = TransformViewToWorld(pC) + float3(halfArea, 0, halfArea);
+                float3 deltaUVW = (posMpm / _Dx + 1.5) / _GridNodes;
+                float3 deltaPos = SAMPLE_TEXTURE3D(_FoamDeltaPos, sampler_LinearClamp, deltaUVW).xyz;
+
+                float3 basePos = posMpm - deltaPos;
+                float3 paintRGB = SAMPLE_TEXTURE3D(_FoamPaint, sampler_LinearClamp, basePos / _AreaSize).rgb;
+
+                return float4(paintRGB, color.a);
             }
 
             

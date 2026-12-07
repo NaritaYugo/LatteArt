@@ -8,6 +8,11 @@
 #pragma kernel P2G
 #pragma kernel UpdateGrid
 #pragma kernel G2P
+#pragma kernel BeginPaint
+#pragma kernel ClearPaintGrid
+#pragma kernel DeltaPosP2G
+#pragma kernel NormalizeDeltaPos
+#pragma kernel DrawToGrid
 
 struct Particle{
     float3 position;
@@ -31,6 +36,7 @@ float _MouseRadius;
 int _ParticleCapacity;
 int _ActiveParticles;
 int _GridNodes;
+int _PaintTexResolution;
 float _Dx;
 float2 _MousePositionXZ;
 float2 _MouseVelocityXZ;
@@ -39,10 +45,15 @@ int _HasFormHit;
 int _MouseDragActive;
 int _ParticlesToGenerate;
 float _ParticleGenerationRadius;
+int _IsElasticPhase;
 
 RWStructuredBuffer<Particle> _Particles;
+RWStructuredBuffer<float3> _FixedPosition;
 RWTexture3D<int> _ScaledMomentumX, _ScaledMomentumY, _ScaledMomentumZ, _ScaledMass;
+RWTexture3D<int> _ScaledDeltaPosX, _ScaledDeltaPosY, _ScaledDeltaPosZ, _ScaledDeltaPosWeight;
 RWTexture3D<float4> _Velocity;
+RWTexture3D<float4> _DeltaPos;
+RWTexture3D<half4> _Paint;
 
 inline float3 Hash33(float3 p) {
     p = frac(p * float3(.1031, .1030, .0973));
@@ -138,8 +149,6 @@ void P2G (uint3 id : SV_DispatchThreadID)
 
         float3 gridMom = (_ParticleMass * p.velocity + mul(A, d)) * weight;
         float gridMass = _ParticleMass * weight;
-
-        int4 scaled = (int4)(float4(gridMom, gridMass) * ATOMICSCALE);
         
         InterlockedAdd(_ScaledMomentumX[target], (int)(gridMom.x * ATOMICSCALE));
         InterlockedAdd(_ScaledMomentumY[target], (int)(gridMom.y * ATOMICSCALE));
@@ -239,7 +248,7 @@ void G2P (uint3 id : SV_DispatchThreadID)
     float sTrial = sqrt(SquareSum(STrial) * 0.5);
 
     // 降伏判定
-    if (sTrial <= _YieldStress) {
+    if (sTrial <= _YieldStress || _IsElasticPhase) {
         p.S = STrial;
     } else {
         float relief = (sTrial - _YieldStress) / (1 + _ShearModulus * _Dt / _PlasticViscosity);
@@ -266,4 +275,93 @@ void G2P (uint3 id : SV_DispatchThreadID)
     }
 
     _Particles[id.x] = p;
+}
+
+[numthreads(8,8,8)]
+void ClearPaintGrid (uint3 id : SV_DispatchThreadID)
+{
+    if (any(id >= (uint)_PaintTexResolution)) return;
+    _ScaledDeltaPosX[id] = 0;
+    _ScaledDeltaPosY[id] = 0;
+    _ScaledDeltaPosZ[id] = 0;
+    _ScaledDeltaPosWeight[id] = 0;
+}
+
+[numthreads(64,1,1)]
+void BeginPaint (uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_ActiveParticles) return;
+    _FixedPosition[id.x] = _Particles[id.x].position;
+}
+
+[numthreads(64,1,1)]
+void DeltaPosP2G (uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_ActiveParticles) return;
+
+    Particle p = _Particles[id.x];
+    float3 basePos = _FixedPosition[id.x];
+
+    float3 deltaPos = p.position - basePos;
+
+    // 二次B-Spline補間
+    float3 floatPos = p.position / _Dx + 1;
+    int3 intPos = floor(floatPos - 0.5);
+    float3 f = floatPos - intPos;
+
+    float3 w[3];
+    BSplineWeight(f, w);
+
+    for (int ix = 0; ix < 3; ++ix)
+    for (int iy = 0; iy < 3; ++iy)
+    for (int iz = 0; iz < 3; ++iz) {
+        int3 target = intPos + int3(ix, iy, iz);
+        float weight = w[ix].x * w[iy].y * w[iz].z;
+
+        float3 d = _Dx * (float3(ix, iy, iz) - f);
+
+        float3 gridDeltaPos = deltaPos * weight;
+        
+        InterlockedAdd(_ScaledDeltaPosX[target], (int)(gridDeltaPos.x * ATOMICSCALE));
+        InterlockedAdd(_ScaledDeltaPosY[target], (int)(gridDeltaPos.y * ATOMICSCALE));
+        InterlockedAdd(_ScaledDeltaPosZ[target], (int)(gridDeltaPos.z * ATOMICSCALE));
+        InterlockedAdd(_ScaledDeltaPosWeight[target], (int)(weight * ATOMICSCALE));
+    }
+}
+
+[numthreads(8,8,8)]
+void NormalizeDeltaPos (uint3 id : SV_DispatchThreadID)
+{
+    if (any(id >= (uint3)_PaintTexResolution)) return;
+    int scaledWeight = _ScaledDeltaPosWeight[id];
+
+    if (scaledWeight <= 0){
+        _DeltaPos[id] = (float4)0;
+        return;
+    }
+
+    int3 scaledDeltaPos = int3(_ScaledDeltaPosX[id], _ScaledDeltaPosY[id], _ScaledDeltaPosZ[id]);
+    float3 deltaPos = (float3)scaledDeltaPos / (float)scaledWeight;
+
+    _DeltaPos[id] = float4(deltaPos, 0);
+}
+
+[numthreads(8,8,8)]
+void DrawToGrid (uint3 id : SV_DispatchThreadID)
+{
+    if (any(id >= (uint3)_PaintTexResolution)) return;
+
+    float3 hitPosBasePos = _FoamHitPos - _DeltaPos[id].xyz;
+
+    float3 thisPosMpm = (float3)id / (float3)_PaintTexResolution;
+
+    if (length(hitPosBasePos - thisPosMpm) <= 0.1f) {
+        half4 _Color = half4(0, 0, 0, 1);
+        _Paint[id] = _Color;
+    }
+
+    uint3 cell = id / 4;
+    
+    half col = (cell.x + cell.y + cell.z) & 1u;
+    _Paint[id] = half4(col, 0, col, 1);
 }

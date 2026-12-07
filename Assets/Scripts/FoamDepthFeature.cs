@@ -91,6 +91,10 @@ public class FoamDepthFeature : ScriptableRendererFeature
             public TextureHandle source;
             public TextureHandle destination;
             public Material material;
+            public TextureHandle paint;
+            public TextureHandle deltaPos;
+            public float areaSize;
+            public int resolution;
         }
 
         public class ComputeData
@@ -177,14 +181,26 @@ public class FoamDepthFeature : ScriptableRendererFeature
             {
                 passData.source = depthSmoothedTex;
                 passData.material = reconstructMaterial;
-
+                passData.paint = renderGraph.ImportTexture(drawData.paintHandle);
+                passData.deltaPos = renderGraph.ImportTexture(drawData.deltaPosHandle);
+                passData.areaSize = drawData.areaSize;
+                passData.resolution = drawData.resolution;
+                
+                builder.UseTexture(passData.paint, AccessFlags.Read);
+                builder.UseTexture(passData.deltaPos, AccessFlags.Read);
                 builder.UseTexture(passData.source, AccessFlags.Read);  // 粒子の深度
                 builder.UseGlobalTexture(FoamThicknessId, AccessFlags.Read); // 粒子の厚さ
                 builder.UseTexture(resourceData.cameraDepthTexture, AccessFlags.Read); // シーン深度
                 builder.SetRenderAttachment(resourceData.activeColorTexture, 0);
-                builder.SetRenderFunc(
-                    (Tex2TexData data, RasterGraphContext context) => ExecuteTex2Tex(data, context)
-                );
+                builder.SetRenderFunc(static (Tex2TexData data, RasterGraphContext context) =>
+                {
+                    data.material.SetTexture("_FoamPaint", (Texture)data.paint);
+                    data.material.SetTexture("_FoamDeltaPos", (Texture)data.deltaPos);
+                    data.material.SetFloat("_AreaSize", data.areaSize);
+                    data.material.SetInt("_GridNodes", data.resolution + 3);
+                    data.material.SetFloat("_Dx", data.areaSize / data.resolution);
+                    ExecuteTex2Tex(data, context);
+                });
             }
 
             TextureHandle CreateTexture(string name, int cellSize, Color? clearColor = null)
