@@ -18,6 +18,7 @@ public class FoamInteraction : MonoBehaviour
     private Vector3 foamHitWS;
     private bool isLeftButtonPressed;
     private bool isRightButtonPressed;
+    private bool wasRightPressedThisFrame;
     private bool hasFoamHit;
     private bool hasFoamPlaneHit;
     private bool hasY0Hit;
@@ -32,6 +33,7 @@ public class FoamInteraction : MonoBehaviour
     public class MouseData
     {
         public bool isRightButtonPressed;
+        public bool wasRightPressedThisFrame;
         public bool isLeftButtonPressed;
         public Vector3 mousePosFoamOrY0;
         public Vector2 mousePosY0Plane;
@@ -50,6 +52,7 @@ public class FoamInteraction : MonoBehaviour
         mouseData.mousePosY0Plane = mousePosY0Plane;
         mouseData.mousePosFoamOrY0 = new Vector3(mousePosFoamPlane.x, currFoamHeight, mousePosFoamPlane.y);
         mouseData.isRightButtonPressed = isRightButtonPressed;
+        mouseData.wasRightPressedThisFrame = wasRightPressedThisFrame;
         mouseData.isLeftButtonPressed = isLeftButtonPressed;
 
         return true;
@@ -106,6 +109,7 @@ public class FoamInteraction : MonoBehaviour
         }
 
         isRightButtonPressed = Mouse.current.rightButton.isPressed;
+        wasRightPressedThisFrame = Mouse.current.rightButton.wasPressedThisFrame;
         isLeftButtonPressed = Mouse.current.leftButton.isPressed;
 
         hasY0Hit = RayCastToXZPlane(0f, out mousePosY0Plane);

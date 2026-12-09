@@ -12,6 +12,7 @@
 #pragma kernel ClearPaintGrid
 #pragma kernel DeltaPosP2G
 #pragma kernel NormalizeDeltaPos
+#pragma kernel SaveCurrHitOnRefCoord
 #pragma kernel DrawToGrid
 #pragma kernel SetWhiteToDrawTexture
 
@@ -48,6 +49,7 @@ int _MouseDragActive;
 int _ParticlesToGenerate;
 float _ParticleGenerationRadius;
 int _IsElasticPhase;
+int _StartPainting;
 
 RWStructuredBuffer<Particle> _Particles;
 RWStructuredBuffer<float3> _FixedPosition;
@@ -57,6 +59,8 @@ RWTexture3D<float4> _Velocity;
 RWTexture3D<float4> _DeltaPos;
 Texture3D<float4> _DeltaPosRead;
 RWTexture3D<half4> _Paint;
+RWStructuredBuffer<float3> _CurrHitRef;
+StructuredBuffer<float3> _PrevHitRef;
 
 SamplerState sampler_linear_clamp;
 
@@ -195,7 +199,7 @@ void UpdateGrid (uint3 id : SV_DispatchThreadID)
 
     // 円柱の底面
     if (id.y <= 1) vel.y = max(vel.y, 0);
-    if (id.y >= _GridNodes - 2) vel.y = min(vel.y, 0);
+    if (id.y >= (uint)_GridNodes - 2) vel.y = min(vel.y, 0);
     // 円柱の側面
     float2 centerAxis = float2(_AreaSize, _AreaSize) * 0.5;
     float2 fromCenterAxis = position.xz - centerAxis;
@@ -351,6 +355,18 @@ void NormalizeDeltaPos (uint3 id : SV_DispatchThreadID)
     _DeltaPos[id] = float4(deltaPos, 0);
 }
 
+[numthreads(1,1,1)]
+void SaveCurrHitOnRefCoord (uint3 id : SV_DispatchThreadID)
+{
+    if (any(id >= (uint3)_PaintTexResolution)) return;
+
+    float3 uvw = (_BrushHitPosMpm / _Dx + 1.5) / _GridNodes;
+    float3 deviation = _DeltaPosRead.SampleLevel(sampler_linear_clamp, uvw, 0).xyz;
+    float3 currHitRef = _BrushHitPosMpm - deviation;
+    
+    _CurrHitRef[0] = currHitRef;
+}
+
 [numthreads(8,8,8)]
 void DrawToGrid (uint3 id : SV_DispatchThreadID)
 {
@@ -361,13 +377,18 @@ void DrawToGrid (uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    float3 uvw = (_BrushHitPosMpm / _Dx + 1.5) / _GridNodes;
-    float3 delta = _DeltaPosRead.SampleLevel(sampler_linear_clamp, uvw, 0).xyz;
-    float3 brushBase = _BrushHitPosMpm - delta;
+    float3 thisVoxelRef = ((float3)id + 0.5) * (_AreaSize / _PaintTexResolution);
 
-    float3 voxelBase = ((float3)id + 0.5) * (_AreaSize / _PaintTexResolution);
+    // 前回と今回の基準座標でのHitPosを結ぶ直線から一定距離いないのボクセルを塗る
+    float3 curr = _CurrHitRef[0];
+    float3 prev = _StartPainting ? curr : _PrevHitRef[0];
+    float3 ab = curr - prev;
 
-    if (distance(voxelBase, brushBase) <= 0.1)
+    float t = saturate(dot(thisVoxelRef - prev, ab) / max(dot(ab, ab), 1e-8));
+    float3 offset = thisVoxelRef - (prev + t * ab);
+
+    float radius = 0.1;
+    if (dot(offset, offset) <= radius * radius)
         _Paint[id] = half4(0, 0, 0, 1);
 }
 

@@ -28,11 +28,12 @@ public class MpmManager : MonoBehaviour
         public RTHandle deltaPosHandle;
     }
 
+
     private int activeParticles;
     private uint[] args;
     private int GenerateParticles, ClearGrid, P2G, UpdateGrid, G2P, BeginPaint, DrawToGrid, 
-        ClearPaintGrid, DeltaPosP2G, NormalizeDeltaPos, SetWhiteToDrawTexture;
-    private ComputeBuffer particles, fixedPosition, argsBuffer;
+        ClearPaintGrid, DeltaPosP2G, NormalizeDeltaPos, SaveCurrHitOnRefCoord, SetWhiteToDrawTexture;
+    private ComputeBuffer particles, fixedPosition, argsBuffer, hitRefA, hitRefB;
     private RenderTexture scaledMomentumX, scaledMomentumY, scaledMomentumZ, scaledMass, velocity,
         scaledDeltaPosX, scaledDeltaPosY, scaledDeltaPosZ, scaledDeltaPosWeight, deltaPos;
     private RenderTexture paint;
@@ -49,7 +50,6 @@ public class MpmManager : MonoBehaviour
         binding = Camera.main.GetComponent<FoamCameraBinding>();
 
         GenerateParticles = cs.FindKernel("GenerateParticles");
-        SetWhiteToDrawTexture = cs.FindKernel("SetWhiteToDrawTexture");
         ClearGrid = cs.FindKernel("ClearGrid");
         P2G = cs.FindKernel("P2G");
         UpdateGrid = cs.FindKernel("UpdateGrid");
@@ -58,7 +58,9 @@ public class MpmManager : MonoBehaviour
         ClearPaintGrid = cs.FindKernel("ClearPaintGrid");
         DeltaPosP2G = cs.FindKernel("DeltaPosP2G");
         NormalizeDeltaPos = cs.FindKernel("NormalizeDeltaPos");
+        SaveCurrHitOnRefCoord = cs.FindKernel("SaveCurrHitOnRefCoord");
         DrawToGrid = cs.FindKernel("DrawToGrid");
+        SetWhiteToDrawTexture = cs.FindKernel("SetWhiteToDrawTexture");
 
         cs.SetInt("_ActiveParticles", activeParticles);
 
@@ -109,6 +111,8 @@ public class MpmManager : MonoBehaviour
         particles.SetData(data);
 
         fixedPosition = new ComputeBuffer(setting.particleCapacity, Marshal.SizeOf(typeof(Vector3)));
+        hitRefA = new ComputeBuffer(1, Marshal.SizeOf(typeof(Vector3)));
+        hitRefB = new ComputeBuffer(1, Marshal.SizeOf(typeof(Vector3)));
     }
 
     void InitializeArgsBuffer()
@@ -163,9 +167,16 @@ public class MpmManager : MonoBehaviour
         Run3D(NormalizeDeltaPos, setting.resolution + 3);
 
         if (painting) {
+            cs.SetBuffer(SaveCurrHitOnRefCoord, "_CurrHitRef", hitRefA);
+            cs.SetTexture(SaveCurrHitOnRefCoord, "_DeltaPosRead", deltaPos);
+            Run1D(SaveCurrHitOnRefCoord, 1);
+
+            cs.SetBuffer(DrawToGrid, "_CurrHitRef", hitRefA);
+            cs.SetBuffer(DrawToGrid, "_PrevHitRef", hitRefB);
             cs.SetTexture(DrawToGrid, "_Paint", paint);
-            cs.SetTexture(DrawToGrid, "_DeltaPosRead", deltaPos);
             Run3D(DrawToGrid, setting.paintResolution);
+
+            (hitRefA, hitRefB) = (hitRefB, hitRefA);
         }
     }
 
@@ -231,6 +242,7 @@ public class MpmManager : MonoBehaviour
                 cs.SetFloats("_BrushHitPosMpm", foamHitWS.x, foamHitWS.y, foamHitWS.z);
             }
             painting = hasFoamHit && mouseData.isRightButtonPressed;
+            cs.SetInt("_StartPainting", mouseData.wasRightPressedThisFrame? 1: 0);
         }
     }
 
@@ -292,6 +304,8 @@ public class MpmManager : MonoBehaviour
         particles?.Release();
         fixedPosition?.Release();
         argsBuffer?.Release();
+        hitRefA?.Release();
+        hitRefB?.Release();
     }
 
     void ReleaseTexture(params RenderTexture[] renderTextures)
