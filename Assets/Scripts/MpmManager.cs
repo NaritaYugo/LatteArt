@@ -40,6 +40,9 @@ public class MpmManager : MonoBehaviour
     private RTHandle paintHandle, deltaPosHandle;
     [SerializeField] private SimlationSettings setting = new();
 
+    private Color brushColor = Color.black;
+    private float brushRadius = 0.1f;
+
     public bool isPaintPhase = false; // TODO:クラス分け 
     public bool painting = false;
 
@@ -171,6 +174,9 @@ public class MpmManager : MonoBehaviour
             cs.SetTexture(SaveCurrHitOnRefCoord, "_DeltaPosRead", deltaPos);
             Run1D(SaveCurrHitOnRefCoord, 1);
 
+            cs.SetVector("_BrushColor", brushColor);
+            cs.SetFloat("_BrushRadius", brushRadius);
+
             cs.SetBuffer(DrawToGrid, "_CurrHitRef", hitRefA);
             cs.SetBuffer(DrawToGrid, "_PrevHitRef", hitRefB);
             cs.SetTexture(DrawToGrid, "_Paint", paint);
@@ -293,6 +299,12 @@ public class MpmManager : MonoBehaviour
             resolution = setting.resolution
         };
         return true;
+    }
+
+    public void SetBrush(Color color, float radius)
+    {
+        brushColor = color.linear;
+        brushRadius = radius;
     }
 
     void OnDestroy()

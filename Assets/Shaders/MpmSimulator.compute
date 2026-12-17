@@ -3,6 +3,9 @@
 #define ATOMICSCALE 100000
 #define PI 3.14159265
 
+#include <Math.hlsl>
+#include <Hash.hlsl>
+
 #pragma kernel GenerateParticles
 #pragma kernel ClearGrid
 #pragma kernel P2G
@@ -50,6 +53,8 @@ int _ParticlesToGenerate;
 float _ParticleGenerationRadius;
 int _IsElasticPhase;
 int _StartPainting;
+float4 _BrushColor;
+float _BrushRadius;
 
 RWStructuredBuffer<Particle> _Particles;
 RWStructuredBuffer<float3> _FixedPosition;
@@ -64,41 +69,8 @@ StructuredBuffer<float3> _PrevHitRef;
 
 SamplerState sampler_linear_clamp;
 
-inline float3 Hash33(float3 p) {
-    p = frac(p * float3(.1031, .1030, .0973));
-    p += dot(p, p.yxz + 33.33);
-    return frac((p.xxy + p.yzz) * p.zyx);
-}
-
-inline float3 HashInsideSphere(float p, float R) {
-    float3 rand = Hash33(p);
-    float r = R * pow(rand[0], 0.3333);
-    float a = 1 - 2 * rand[1];
-    float b = sqrt(1 - a*a);
-    float phi = 2 * PI * rand[2];
-
-    return r * float3(b * cos(phi), a, b * sin(phi));
-}
-
-inline float3 Hash13(float p) { return Hash33(p.xxx); }
-
-inline void BSplineWeight(float3 f, out float3 w[3]) {
-    w[0] = 0.5 * (1.5 - f) * (1.5 - f);
-    w[1] = 0.75 - (f - 1) * (f - 1);
-    w[2] = 0.5 * (f - 0.5) * (f - 0.5);
-}
-
-inline float Trace(float3x3 A) {
-    return A[0][0] + A[1][1] + A[2][2];
-}
-
-inline float SquareSum(float3x3 A) {
-    float sum = 0;
-    for (int i = 0; i < 3; ++i)
-    for (int j = 0; j < 3; ++j) {
-        sum += A[i][j] * A[i][j];
-    }
-    return sum;
+inline int Scale(float v) {
+    return (int)(v * ATOMICSCALE);
 }
 
 [numthreads(64,1,1)]
@@ -137,7 +109,7 @@ void P2G (uint3 id : SV_DispatchThreadID)
     float rho = _ParticleMass / J / _ParticleVolume; // 密度
     float P = _BulkModulus * (1 - J); // 体積
     float3x3 sigma = -P * IDENTITY + p.S; // 応力テンソル
-    float3x3 A = _ParticleMass * p.C - 4 * _Dt / (_Dx * _Dx) * V * sigma; // 力積
+    float3x3 A = _ParticleMass * p.C - 4 * _Dt / sq(_Dx) * V * sigma; // 力積
     A *= 0.98; // 爆発を防止
 
     // 二次B-Spline補間
@@ -159,10 +131,10 @@ void P2G (uint3 id : SV_DispatchThreadID)
         float3 gridMom = (_ParticleMass * p.velocity + mul(A, d)) * weight;
         float gridMass = _ParticleMass * weight;
         
-        InterlockedAdd(_ScaledMomentumX[target], (int)(gridMom.x * ATOMICSCALE));
-        InterlockedAdd(_ScaledMomentumY[target], (int)(gridMom.y * ATOMICSCALE));
-        InterlockedAdd(_ScaledMomentumZ[target], (int)(gridMom.z * ATOMICSCALE));
-        InterlockedAdd(_ScaledMass[target], (int)(gridMass * ATOMICSCALE));
+        InterlockedAdd(_ScaledMomentumX[target], Scale(gridMom.x));
+        InterlockedAdd(_ScaledMomentumY[target], Scale(gridMom.y));
+        InterlockedAdd(_ScaledMomentumZ[target], Scale(gridMom.z));
+        InterlockedAdd(_ScaledMass[target], Scale(gridMass));
     }
 }
 
@@ -188,7 +160,7 @@ void UpdateGrid (uint3 id : SV_DispatchThreadID)
     if (_MouseDragActive) {
         float dist = length(_MousePositionXZ.xy - position.xz);
         float R = _MouseRadius * _AreaSize;
-        float drugWeight = pow(max(0, 1 - dist * dist / (R * R)), 2);
+        float drugWeight = pow(max(0, 1 - sq(dist) / sq(R)), 2);
         float alpha = 1.0 - exp(-_MouseSensitivity * drugWeight * _Dt);
         vel.xz += alpha * (_MouseVelocityXZ - vel.xz);
     }
@@ -246,7 +218,7 @@ void G2P (uint3 id : SV_DispatchThreadID)
             C[i][j] += v[i]*d[j];
         }
     }
-    p.C = 4 / (_Dx * _Dx) * C;
+    p.C = 4 / sq(_Dx) * C;
     p.F = mul(IDENTITY + _Dt * p.C, p.F);
 
     float3x3 D = (p.C + transpose(p.C)) * 0.5 - Trace(p.C) / 3 * IDENTITY; // 変形成分
@@ -331,10 +303,10 @@ void DeltaPosP2G (uint3 id : SV_DispatchThreadID)
 
         float3 gridDeltaPos = deltaPos * weight;
         
-        InterlockedAdd(_ScaledDeltaPosX[target], (int)(gridDeltaPos.x * ATOMICSCALE));
-        InterlockedAdd(_ScaledDeltaPosY[target], (int)(gridDeltaPos.y * ATOMICSCALE));
-        InterlockedAdd(_ScaledDeltaPosZ[target], (int)(gridDeltaPos.z * ATOMICSCALE));
-        InterlockedAdd(_ScaledDeltaPosWeight[target], (int)(weight * ATOMICSCALE));
+        InterlockedAdd(_ScaledDeltaPosX[target], Scale(gridDeltaPos.x));
+        InterlockedAdd(_ScaledDeltaPosY[target], Scale(gridDeltaPos.y));
+        InterlockedAdd(_ScaledDeltaPosZ[target], Scale(gridDeltaPos.z));
+        InterlockedAdd(_ScaledDeltaPosWeight[target], Scale(weight));
     }
 }
 
@@ -384,12 +356,11 @@ void DrawToGrid (uint3 id : SV_DispatchThreadID)
     float3 prev = _StartPainting ? curr : _PrevHitRef[0];
     float3 ab = curr - prev;
 
-    float t = saturate(dot(thisVoxelRef - prev, ab) / max(dot(ab, ab), 1e-8));
+    float t = saturate(dot(thisVoxelRef - prev, ab) / max(sq(ab), 1e-8));
     float3 offset = thisVoxelRef - (prev + t * ab);
 
-    float radius = 0.1;
-    if (dot(offset, offset) <= radius * radius)
-        _Paint[id] = half4(0, 0, 0, 1);
+    if (sq(offset) <= sq(_BrushRadius))
+    _Paint[id] = _BrushColor;
 }
 
 [numthreads(8,8,8)]
