@@ -2,6 +2,7 @@ using UnityEngine;
 using System.Runtime.InteropServices;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering;
+using UnityEngine.UIElements;
 
 public class MpmManager : MonoBehaviour
 {
@@ -43,7 +44,6 @@ public class MpmManager : MonoBehaviour
     private Color brushColor = Color.black;
     private float brushRadius = 0.1f;
 
-    public bool isPaintPhase = false; // TODO:クラス分け 
     public bool painting = false;
 
     private FoamCameraBinding binding;
@@ -131,11 +131,11 @@ public class MpmManager : MonoBehaviour
         argsBuffer.SetData(args);
     }
 
-    void Update()
+    public void StepSimulation(LatteArtController.Phase phase)
     {   
         cs.SetFloat("_Dt", Time.deltaTime / setting.substeps);
 
-        MouseInteraction();
+        MouseInteraction(phase);
 
         if (activeParticles == 0) return;
 
@@ -186,16 +186,32 @@ public class MpmManager : MonoBehaviour
         }
     }
 
-    public void OnBeginPaint()
+    public bool TryBeginPaint()
     {
-        isPaintPhase = true;
+        if (activeParticles == 0) return false;
         cs.SetInt("_IsElasticPhase", 1);
         cs.SetBuffer(BeginPaint, "_Particles", particles);
         cs.SetBuffer(BeginPaint, "_FixedPosition", fixedPosition);
         Run1D(BeginPaint, activeParticles);
+        return true;
     }
 
-    void MouseInteraction()
+    public void ResetSimulation()
+    {
+        activeParticles = 0;
+        cs.SetInt("_ActiveParticles", 0);
+
+        args[1] = 0;
+        argsBuffer.SetData(args);
+
+        painting = false;
+        cs.SetInt("_IsElasticPhase", 0);
+
+        cs.SetTexture(SetWhiteToDrawTexture, "_Paint", paint);
+        Run3D(SetWhiteToDrawTexture, setting.paintResolution);
+    }
+
+    void MouseInteraction(LatteArtController.Phase phase)
     {
         FoamInteraction.MouseData mouseData;
         bool mouseHit = binding.FoamInteraction.TryGetMouseData(out mouseData);
@@ -214,7 +230,7 @@ public class MpmManager : MonoBehaviour
         Vector2 centerAxis = Vector2.one * (size * 0.5f);
 
         bool generating = mouseHit && mouseData.isRightButtonPressed;
-        if (generating && !isPaintPhase)
+        if (generating && phase == LatteArtController.Phase.Foam)
         {
             float radius = setting.particleGenerationRadius * size;
             Vector3 spawnCenter = mouseData.mousePosFoamOrY0 + new Vector3(size * 0.5f, radius + 0.05f, size * 0.5f);
@@ -238,7 +254,7 @@ public class MpmManager : MonoBehaviour
             }
         }
 
-        if (isPaintPhase)
+        if (phase == LatteArtController.Phase.Paint)
         {
             var foamHitWS = new Vector3();
             bool hasFoamHit = binding.FoamInteraction.TryGetFoamHit(out foamHitWS);
