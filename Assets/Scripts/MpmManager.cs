@@ -44,14 +44,8 @@ public class MpmManager : MonoBehaviour
     private Color brushColor = Color.black;
     private float brushRadius = 0.1f;
 
-    public bool painting = false;
-
-    private FoamCameraBinding binding;
-
     void Start()
     {   
-        binding = Camera.main.GetComponent<FoamCameraBinding>();
-
         GenerateParticles = cs.FindKernel("GenerateParticles");
         ClearGrid = cs.FindKernel("ClearGrid");
         P2G = cs.FindKernel("P2G");
@@ -131,11 +125,9 @@ public class MpmManager : MonoBehaviour
         argsBuffer.SetData(args);
     }
 
-    public void StepSimulation(LatteArtController.Phase phase)
+    public void StepSimulation(float deltaTime)
     {   
-        cs.SetFloat("_Dt", Time.deltaTime / setting.substeps);
-
-        MouseInteraction(phase);
+        cs.SetFloat("_Dt", deltaTime / setting.substeps);
 
         if (activeParticles == 0) return;
 
@@ -168,22 +160,68 @@ public class MpmManager : MonoBehaviour
         SetScaledTexturesPaint(NormalizeDeltaPos);
         cs.SetTexture(NormalizeDeltaPos, "_DeltaPos", deltaPos);
         Run3D(NormalizeDeltaPos, setting.resolution + 3);
+    }
 
-        if (painting) {
-            cs.SetBuffer(SaveCurrHitOnRefCoord, "_CurrHitRef", hitRefA);
-            cs.SetTexture(SaveCurrHitOnRefCoord, "_DeltaPosRead", deltaPos);
-            Run1D(SaveCurrHitOnRefCoord, 1);
+    public void SetDrag(bool active, Vector2 positionWS, Vector2 velocityWS)
+    {
+        cs.SetInt("_MouseDragActive", active ? 1 : 0);
+        if (active)
+        {
+            Vector2 posXZ = positionWS + Vector2.one * (setting.areaSize * 0.5f);
 
-            cs.SetVector("_BrushColor", brushColor);
-            cs.SetFloat("_BrushRadius", brushRadius);
-
-            cs.SetBuffer(DrawToGrid, "_CurrHitRef", hitRefA);
-            cs.SetBuffer(DrawToGrid, "_PrevHitRef", hitRefB);
-            cs.SetTexture(DrawToGrid, "_Paint", paint);
-            Run3D(DrawToGrid, setting.paintResolution);
-
-            (hitRefA, hitRefB) = (hitRefB, hitRefA);
+            cs.SetFloats("_MousePositionXZ", posXZ.x, posXZ.y);
+            cs.SetFloats("_MouseVelocityXZ", velocityWS.x, velocityWS.y);
         }
+    }
+
+    public void SpawnFoam(Vector3 hitWS, float deltaTime)
+    {
+        float size = setting.areaSize;
+        Vector2 centerAxis = Vector2.one * (size * 0.5f);
+
+        float radius = setting.particleGenerationRadius * size;
+        Vector3 spawnCenter = hitWS + new Vector3(size * 0.5f, radius + 0.05f, size * 0.5f);
+        float mouseDist = (new Vector2(spawnCenter.x, spawnCenter.z) - centerAxis).magnitude;
+        float spawnLimit = (0.45f - setting.particleGenerationRadius) * size;
+
+        if (mouseDist <= spawnLimit && spawnCenter.y + radius <= size) {
+            int particlesToGenerate = (int)(setting.particleGenerationRate * deltaTime);
+            particlesToGenerate = Mathf.Min(particlesToGenerate, setting.particleCapacity - activeParticles);
+            if (particlesToGenerate <= 0) return;
+
+            cs.SetFloats("_FoamHitPos", spawnCenter.x, spawnCenter.y, spawnCenter.z);
+            cs.SetInt("_ParticlesToGenerate", particlesToGenerate);
+            cs.SetBuffer(GenerateParticles, "_Particles", particles);
+            Run1D(GenerateParticles, particlesToGenerate);
+
+            activeParticles += particlesToGenerate;
+            cs.SetInt("_ActiveParticles", activeParticles);
+
+            args[1] = (uint)activeParticles;
+            argsBuffer.SetData(args);
+        }
+    }
+
+    public void PaintStroke(Vector3 hitWS, bool startsStroke)
+    {
+        float halfArea = setting.areaSize * 0.5f;
+        Vector3 hitMpm = hitWS + new Vector3(halfArea, 0f, halfArea);
+        cs.SetFloats("_BrushHitPosMpm", hitMpm.x, hitMpm.y, hitMpm.z);
+        cs.SetInt("_StartPainting", startsStroke? 1: 0);
+
+        cs.SetBuffer(SaveCurrHitOnRefCoord, "_CurrHitRef", hitRefA);
+        cs.SetTexture(SaveCurrHitOnRefCoord, "_DeltaPosRead", deltaPos);
+        Run1D(SaveCurrHitOnRefCoord, 1);
+
+        cs.SetVector("_BrushColor", brushColor);
+        cs.SetFloat("_BrushRadius", brushRadius);
+
+        cs.SetBuffer(DrawToGrid, "_CurrHitRef", hitRefA);
+        cs.SetBuffer(DrawToGrid, "_PrevHitRef", hitRefB);
+        cs.SetTexture(DrawToGrid, "_Paint", paint);
+        Run3D(DrawToGrid, setting.paintResolution);
+
+        (hitRefA, hitRefB) = (hitRefB, hitRefA);
     }
 
     public bool TryBeginPaint()
@@ -204,68 +242,10 @@ public class MpmManager : MonoBehaviour
         args[1] = 0;
         argsBuffer.SetData(args);
 
-        painting = false;
         cs.SetInt("_IsElasticPhase", 0);
 
         cs.SetTexture(SetWhiteToDrawTexture, "_Paint", paint);
         Run3D(SetWhiteToDrawTexture, setting.paintResolution);
-    }
-
-    void MouseInteraction(LatteArtController.Phase phase)
-    {
-        FoamInteraction.MouseData mouseData;
-        bool mouseHit = binding.FoamInteraction.TryGetMouseData(out mouseData);
-
-        bool dragging = mouseHit && mouseData.isLeftButtonPressed;
-        cs.SetInt("_MouseDragActive", dragging ? 1 : 0);
-        if (dragging)
-        {
-            Vector2 posXZ = mouseData.mousePosY0Plane + Vector2.one * (setting.areaSize * 0.5f);
-
-            cs.SetFloats("_MousePositionXZ", posXZ.x, posXZ.y);
-            cs.SetFloats("_MouseVelocityXZ", mouseData.mouseVelY0Plane.x, mouseData.mouseVelY0Plane.y);
-        }
-
-        float size = setting.areaSize;
-        Vector2 centerAxis = Vector2.one * (size * 0.5f);
-
-        bool generating = mouseHit && mouseData.isRightButtonPressed;
-        if (generating && phase == LatteArtController.Phase.Foam)
-        {
-            float radius = setting.particleGenerationRadius * size;
-            Vector3 spawnCenter = mouseData.mousePosFoamOrY0 + new Vector3(size * 0.5f, radius + 0.05f, size * 0.5f);
-            float mouseDist = (new Vector2(spawnCenter.x, spawnCenter.z) - centerAxis).magnitude;
-            float spawnLimit = (0.45f - setting.particleGenerationRadius) * size;
-
-            if (mouseDist <= spawnLimit && spawnCenter.y + radius <= size) {
-                int particlesToGenerate = (int)(setting.particleGenerationRate * Time.deltaTime);
-                particlesToGenerate = Mathf.Min(particlesToGenerate, setting.particleCapacity - activeParticles);
-
-                cs.SetFloats("_FoamHitPos", spawnCenter.x, spawnCenter.y, spawnCenter.z);
-                cs.SetInt("_ParticlesToGenerate", particlesToGenerate);
-                cs.SetBuffer(GenerateParticles, "_Particles", particles);
-                Run1D(GenerateParticles, particlesToGenerate);
-
-                activeParticles += particlesToGenerate;
-                cs.SetInt("_ActiveParticles", activeParticles);
-
-                args[1] = (uint)activeParticles;
-                argsBuffer.SetData(args);
-            }
-        }
-
-        if (phase == LatteArtController.Phase.Paint)
-        {
-            var foamHitWS = new Vector3();
-            bool hasFoamHit = binding.FoamInteraction.TryGetFoamHit(out foamHitWS);
-            if (hasFoamHit)
-            {
-                foamHitWS += new Vector3(centerAxis.x, 0, centerAxis.y);
-                cs.SetFloats("_BrushHitPosMpm", foamHitWS.x, foamHitWS.y, foamHitWS.z);
-            }
-            painting = hasFoamHit && mouseData.isRightButtonPressed;
-            cs.SetInt("_StartPainting", mouseData.wasRightPressedThisFrame? 1: 0);
-        }
     }
 
     void SetScaledTextures(int kernelID)

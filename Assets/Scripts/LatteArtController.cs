@@ -9,12 +9,38 @@ public class LatteArtController : MonoBehaviour
     }
 
     [SerializeField] private MpmManager mpmManager;
+    [SerializeField] private FoamInteraction foamInteraction;
 
     private Phase phase = Phase.Foam;
+    private bool wasPainting;
 
-    private void Update()
+    // FoamInteraction.Update()で取得した入力を使用するためLateUpdate
+    private void LateUpdate()
     {
-        mpmManager.StepSimulation(phase);
+        float deltaTime = Time.deltaTime;
+        bool hasMouse = foamInteraction.TryGetMouseData(out var mouse);
+
+        mpmManager.SetDrag(
+            hasMouse && mouse.isLeftButtonPressed,
+            mouse.mousePosY0Plane,
+            mouse.mouseVelY0Plane);
+
+        if (phase == Phase.Foam && hasMouse && mouse.isRightButtonPressed)
+            mpmManager.SpawnFoam(mouse.mousePosFoamOrY0, deltaTime);
+
+        mpmManager.StepSimulation(deltaTime);
+
+        if (phase == Phase.Paint && hasMouse && mouse.isRightButtonPressed &&
+            foamInteraction.TryGetFoamHit(out var hitWS))
+        {
+            bool startsStroke = !wasPainting || mouse.wasRightPressedThisFrame;
+            mpmManager.PaintStroke(hitWS, startsStroke);
+            wasPainting = true;
+        }
+        else
+        {
+            wasPainting = false;
+        }
     }
 
     public void OnBeginPaint()
@@ -27,5 +53,6 @@ public class LatteArtController : MonoBehaviour
     {
         mpmManager.ResetSimulation();
         phase = Phase.Foam;
+        wasPainting = false;
     }
 }

@@ -2466,6 +2466,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::LatteArtController
   mpmManager: {fileID: 1966537781}
+  foamInteraction: {fileID: 368886881}
 --- !u!4 &1508608292
 Transform:
   m_ObjectHideFlags: 0
