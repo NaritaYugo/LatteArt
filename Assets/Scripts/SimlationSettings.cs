@@ -24,12 +24,15 @@ public class SimlationSettings
     public int particleGenerationRate = 300;
     public float particleGenerationRadius = 0.1f;
 
+    public float ContainerRadius => 0.45f * areaSize;
+
     public void SetToComputeShader(ComputeShader cs)
     {
         cs.SetInt("_ParticleCapacity", particleCapacity);
         cs.SetInt("_GridNodes", resolution + 3);
         cs.SetFloat("_Dx", areaSize / resolution);
         cs.SetFloat("_AreaSize", areaSize);
+        cs.SetFloat("_ContainerRadius", ContainerRadius);
         cs.SetFloat("_ParticleMass", particleMass);
         cs.SetFloat("_ParticleVolume", particleVolume);
         cs.SetFloat("_BulkModulus", bulkModulus);
@@ -39,8 +42,6 @@ public class SimlationSettings
         cs.SetFloat("_FrictionSensitivity", frictionSensitivity);
         cs.SetFloat("_MouseSensitivity", mouseSensitivity);
         cs.SetFloat("_MouseRadius", mouseRadius);
-        cs.SetFloat("_ParticleGenerationRate", particleGenerationRate);
-        cs.SetFloat("_ParticleGenerationRadius", particleGenerationRadius);
         cs.SetFloat("_PaintTexResolution", paintResolution);
     }
 }

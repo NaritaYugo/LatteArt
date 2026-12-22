@@ -1,12 +1,9 @@
 #define GRAVITY -9.81
 #define IDENTITY float3x3(1,0,0, 0,1,0, 0,0,1)
 #define ATOMICSCALE 100000
-#define PI 3.14159265
 
 #include <Math.hlsl>
-#include <Hash.hlsl>
 
-#pragma kernel GenerateParticles
 #pragma kernel ClearGrid
 #pragma kernel P2G
 #pragma kernel UpdateGrid
@@ -31,6 +28,7 @@ float _ParticleMass;
 float _ParticleVolume;
 float _Dt;
 float _AreaSize;
+float _ContainerRadius;
 float _FrictionSensitivity; // 摩擦の効き具合
 float _BulkModulus; // 体積弾性率
 float _ShearModulus; // せん断弾性率
@@ -45,12 +43,9 @@ int _PaintTexResolution;
 float _Dx;
 float2 _MousePositionXZ;
 float2 _MouseVelocityXZ;
-float3 _FoamHitPos;
 int _HasFormHit;
 float3 _BrushHitPosMpm;
 int _MouseDragActive;
-int _ParticlesToGenerate;
-float _ParticleGenerationRadius;
 int _IsElasticPhase;
 int _StartPainting;
 float4 _BrushColor;
@@ -71,20 +66,6 @@ SamplerState sampler_linear_clamp;
 
 inline int Scale(float v) {
     return (int)(v * ATOMICSCALE);
-}
-
-[numthreads(64,1,1)]
-void GenerateParticles (uint3 id : SV_DispatchThreadID)
-{
-    if (id.x >= (uint)_ParticlesToGenerate) return;
-
-    Particle p = (Particle)0;
-    p.position = max(_FoamHitPos, 0);
-    float R = _ParticleGenerationRadius * _AreaSize;
-    p.position += HashInsideSphere(_ActiveParticles + id.x, R);
-    p.F = IDENTITY;
-
-    _Particles[_ActiveParticles + id.x] = p;
 }
 
 [numthreads(8,8,8)]
@@ -176,9 +157,8 @@ void UpdateGrid (uint3 id : SV_DispatchThreadID)
     float2 centerAxis = float2(_AreaSize, _AreaSize) * 0.5;
     float2 fromCenterAxis = position.xz - centerAxis;
     float r = length(fromCenterAxis);
-    float rMax = 0.45 * _AreaSize;
     float2 normal = fromCenterAxis / r;
-    if (r >= rMax - _Dx) {
+    if (r >= _ContainerRadius - _Dx) {
         vel.xz -= max(0, dot(vel.xz, normal) ) * normal;
     }
 
@@ -248,10 +228,9 @@ void G2P (uint3 id : SV_DispatchThreadID)
     float2 centerAxis = float2(_AreaSize, _AreaSize) * 0.5;
     float2 fromCenterAxis = p.position.xz - centerAxis;
     float r = length(fromCenterAxis);
-    float rMax = 0.45 * _AreaSize;
     float2 normal = fromCenterAxis / r;
-    if (r >= rMax) {
-        p.position.xz = centerAxis + rMax * normal;
+    if (r >= _ContainerRadius) {
+        p.position.xz = centerAxis + _ContainerRadius * normal;
         p.velocity.xz -= max(0, dot(p.velocity.xz, normal) ) * normal;
     }
 

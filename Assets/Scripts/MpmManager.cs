@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using System.Runtime.InteropServices;
 using UnityEngine.Rendering.RenderGraphModule;
@@ -32,7 +33,7 @@ public class MpmManager : MonoBehaviour
 
     private int activeParticles;
     private uint[] args;
-    private int GenerateParticles, ClearGrid, P2G, UpdateGrid, G2P, BeginPaint, DrawToGrid, 
+    private int ClearGrid, P2G, UpdateGrid, G2P, BeginPaint, DrawToGrid,
         ClearPaintGrid, DeltaPosP2G, NormalizeDeltaPos, SaveCurrHitOnRefCoord, SetWhiteToDrawTexture;
     private ComputeBuffer particles, fixedPosition, argsBuffer, hitRefA, hitRefB;
     private RenderTexture scaledMomentumX, scaledMomentumY, scaledMomentumZ, scaledMass, velocity,
@@ -40,13 +41,13 @@ public class MpmManager : MonoBehaviour
     private RenderTexture paint;
     private RTHandle paintHandle, deltaPosHandle;
     [SerializeField] private SimlationSettings setting = new();
+    private readonly List<Particle> spawnedParticles = new();
 
     private Color brushColor = Color.black;
     private float brushRadius = 0.1f;
 
     void Start()
     {   
-        GenerateParticles = cs.FindKernel("GenerateParticles");
         ClearGrid = cs.FindKernel("ClearGrid");
         P2G = cs.FindKernel("P2G");
         UpdateGrid = cs.FindKernel("UpdateGrid");
@@ -176,30 +177,45 @@ public class MpmManager : MonoBehaviour
 
     public void SpawnFoam(Vector3 hitWS, float deltaTime)
     {
+        int candidateCount = Mathf.Min((int)(setting.particleGenerationRate * deltaTime),
+            setting.particleCapacity - activeParticles);
+        if (candidateCount <= 0) return;
+
         float size = setting.areaSize;
-        Vector2 centerAxis = Vector2.one * (size * 0.5f);
+        float spawnRadius = setting.particleGenerationRadius * size;
+        float containerRadius = setting.ContainerRadius;
+        float reach = containerRadius + spawnRadius;
+        Vector3 spawnCenter = hitWS + Vector3.up * (spawnRadius + 0.05f);
+        if (spawnCenter.x * spawnCenter.x + spawnCenter.z * spawnCenter.z > reach * reach ||
+            spawnCenter.y + spawnRadius < 0f || spawnCenter.y - spawnRadius > size) return;
 
-        float radius = setting.particleGenerationRadius * size;
-        Vector3 spawnCenter = hitWS + new Vector3(size * 0.5f, radius + 0.05f, size * 0.5f);
-        float mouseDist = (new Vector2(spawnCenter.x, spawnCenter.z) - centerAxis).magnitude;
-        float spawnLimit = (0.45f - setting.particleGenerationRadius) * size;
+        float containerRadiusSquared = containerRadius * containerRadius;
+        Vector3 simulationOrigin = new Vector3(size * 0.5f, 0f, size * 0.5f);
+        spawnedParticles.Clear();
+        for (int i = 0; i < candidateCount; ++i)
+        {
+            Vector3 position = spawnCenter + Random.insideUnitSphere * spawnRadius;
+            // 範囲外の候補を破棄
+            if (position.x * position.x + position.z * position.z > containerRadiusSquared ||
+                position.y < 0f || position.y > size) continue;
 
-        if (mouseDist <= spawnLimit && spawnCenter.y + radius <= size) {
-            int particlesToGenerate = (int)(setting.particleGenerationRate * deltaTime);
-            particlesToGenerate = Mathf.Min(particlesToGenerate, setting.particleCapacity - activeParticles);
-            if (particlesToGenerate <= 0) return;
-
-            cs.SetFloats("_FoamHitPos", spawnCenter.x, spawnCenter.y, spawnCenter.z);
-            cs.SetInt("_ParticlesToGenerate", particlesToGenerate);
-            cs.SetBuffer(GenerateParticles, "_Particles", particles);
-            Run1D(GenerateParticles, particlesToGenerate);
-
-            activeParticles += particlesToGenerate;
-            cs.SetInt("_ActiveParticles", activeParticles);
-
-            args[1] = (uint)activeParticles;
-            argsBuffer.SetData(args);
+            spawnedParticles.Add(new Particle
+            {
+                position = position + simulationOrigin,
+                F1 = Vector3.right,
+                F2 = Vector3.up,
+                F3 = Vector3.forward
+            });
         }
+
+        if (spawnedParticles.Count == 0) return;
+
+        particles.SetData(spawnedParticles, 0, activeParticles, spawnedParticles.Count);
+        activeParticles += spawnedParticles.Count;
+        cs.SetInt("_ActiveParticles", activeParticles);
+
+        args[1] = (uint)activeParticles;
+        argsBuffer.SetData(args);
     }
 
     public void PaintStroke(Vector3 hitWS, bool startsStroke)
