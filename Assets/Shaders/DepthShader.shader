@@ -17,6 +17,8 @@ Shader "Ssfr/DepthShader"
 
         Pass
         {
+            Tags { "LightMode" = "FoamParticle" }
+
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
@@ -26,6 +28,7 @@ Shader "Ssfr/DepthShader"
 
             struct Particle{
                 float3 position;
+                float coffeeStain;
                 float3 velocity;
                 float3x3 C;
                 float3x3 F;

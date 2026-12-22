@@ -248,7 +248,7 @@ MonoBehaviour:
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_RaycastTarget: 1
-  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_RaycastPadding: {x: 0, y: -15, z: 0, w: -15}
   m_Maskable: 1
   m_OnCullStateChanged:
     m_PersistentCalls:
@@ -722,7 +722,7 @@ MonoBehaviour:
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_RaycastTarget: 1
-  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_RaycastPadding: {x: 0, y: -15, z: 0, w: -15}
   m_Maskable: 1
   m_OnCullStateChanged:
     m_PersistentCalls:
@@ -1650,7 +1650,7 @@ MonoBehaviour:
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_RaycastTarget: 1
-  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_RaycastPadding: {x: 0, y: -15, z: 0, w: -15}
   m_Maskable: 1
   m_OnCullStateChanged:
     m_PersistentCalls:
@@ -2606,7 +2606,7 @@ MonoBehaviour:
   m_MinValue: 0.05
   m_MaxValue: 0.3
   m_WholeNumbers: 0
-  m_Value: 0.1
+  m_Value: 0.1528
   m_OnValueChanged:
     m_PersistentCalls:
       m_Calls:
@@ -2674,7 +2674,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Unity.TextMeshPro::TMPro.TextMeshProUGUI
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 1
+  m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
@@ -3206,11 +3206,11 @@ MonoBehaviour:
     yieldStress: 3
     plasticViscosity: 0.25
     frictionSensitivity: 50
+    coffeeStainRate: 1
     mouseSensitivity: 1
     mouseRadius: 0.5
     particleGenerationRate: 1000
     particleGenerationRadius: 0.1
-  painting: 0
 --- !u!4 &1966537782
 Transform:
   m_ObjectHideFlags: 0
@@ -3279,7 +3279,7 @@ MonoBehaviour:
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_RaycastTarget: 1
-  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_RaycastPadding: {x: 0, y: -15, z: 0, w: -15}
   m_Maskable: 1
   m_OnCullStateChanged:
     m_PersistentCalls:
@@ -3438,9 +3438,9 @@ SceneRoots:
   - {fileID: 832575519}
   - {fileID: 1508608292}
   - {fileID: 1966537782}
+  - {fileID: 368886882}
   - {fileID: 842345470}
   - {fileID: 2090191513}
   - {fileID: 280726937}
-  - {fileID: 368886882}
   - {fileID: 394611147}
   - {fileID: 269584504}

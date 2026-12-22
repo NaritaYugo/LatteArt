@@ -3,6 +3,7 @@ Shader "Ssfr/ReconstructShader"
     Properties
     {
         _CreamColor("Cream Color", Color) = (1, 1, 1, 1)
+        _CoffeeStainColor("Coffee Stain Color", Color) = (0.76, 0.55, 0.35, 1)
     }
 
     SubShader
@@ -39,6 +40,7 @@ Shader "Ssfr/ReconstructShader"
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _CreamColor;
+                half4 _CoffeeStainColor;
             CBUFFER_END
 
             // Blit.hlsl Vert
@@ -95,8 +97,10 @@ Shader "Ssfr/ReconstructShader"
                 float3 lightDir = TransformWorldToViewDir(normalize(mainLight.direction), true);
                 float brightness = max(0, dot(normal, lightDir));
 
-                float thickness = SAMPLE_TEXTURE2D_X(_FoamThicknessTexture, sampler_PointClamp, IN.texcoord).r;
-                float alpha = smoothstep(1.05,  1.25, thickness);
+                float2 foam = SAMPLE_TEXTURE2D_X(_FoamThicknessTexture, sampler_PointClamp, IN.texcoord).rg;
+                float alpha = smoothstep(1.05, 1.25, foam.r);
+                half stain = saturate(foam.g / max(foam.r, 1e-5));
+                half3 foamColor = lerp(_CreamColor.rgb, _CoffeeStainColor.rgb, stain);
 
                 float halfArea = 0.5 * _AreaSize;
                 float3 posMpm = TransformViewToWorld(pC) + float3(halfArea, 0, halfArea);
@@ -104,9 +108,9 @@ Shader "Ssfr/ReconstructShader"
                 float3 deltaPos = SAMPLE_TEXTURE3D(_FoamDeltaPos, sampler_LinearClamp, deltaUVW).xyz;
 
                 float3 basePos = posMpm - deltaPos;
-                float3 paintRGB = SAMPLE_TEXTURE3D(_FoamPaint, sampler_LinearClamp, basePos / _AreaSize).rgb;
+                half4 paint = SAMPLE_TEXTURE3D(_FoamPaint, sampler_LinearClamp, basePos / _AreaSize);
 
-                half3 shaded = paintRGB * (0.35 + 0.65 * brightness);
+                half3 shaded = (foamColor * (1 - paint.a) + paint.rgb) * (0.35 + 0.65 * brightness);
 
                 return float4(shaded, alpha);
             }

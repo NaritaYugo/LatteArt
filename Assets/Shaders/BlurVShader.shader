@@ -36,14 +36,14 @@ Shader "Ssfr/BlurVShader"
 
             // Blit.hlsl Vert
 
-            float4 frag(Varyings IN) : SV_Target
+            float2 frag(Varyings IN) : SV_Target
             {
-                float center = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, IN.texcoord).r;
-                if (center >= _FarClip) {
-                    return float4(_FarClip, _FarClip, _FarClip, 1.0);
+                float2 center = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, IN.texcoord).rg;
+                if (center.r >= _FarClip) {
+                    return float2(_FarClip, 0);
                 }
 
-                float sumWeightDepth = 0;
+                float2 sumSamples = 0;
                 float sumWeight = 0;
 
                 int blurRange = _IsDepth ? _DepthBlurRange : _ThicknessBlurRange;
@@ -51,16 +51,16 @@ Shader "Ssfr/BlurVShader"
                 [loop]
                 for (int i = -blurRange; i <= blurRange; ++i) {
                     float2 offsetV = float2(0, i) * _BlitTexture_TexelSize.xy;
-                    float target = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, IN.texcoord + offsetV).r;
-                    if (target >= _FarClip) continue;
+                    float2 target = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_PointClamp, IN.texcoord + offsetV).rg;
+                    if (target.r >= _FarClip) continue;
 
-                    float weight = GaussianWeight(i, center, target, _SigmaS, _SigmaD);
+                    float weight = GaussianWeight(i, center.r, target.r, _SigmaS, _SigmaD);
 
-                    sumWeightDepth += weight * target;
+                    sumSamples += weight * target;
                     sumWeight += weight;
                 }
 
-                return sumWeightDepth / sumWeight;
+                return sumSamples / sumWeight;
             }
             
             ENDHLSL

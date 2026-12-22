@@ -14,10 +14,11 @@
 #pragma kernel NormalizeDeltaPos
 #pragma kernel SaveCurrHitOnRefCoord
 #pragma kernel DrawToGrid
-#pragma kernel SetWhiteToDrawTexture
+#pragma kernel ClearPaintTexture
 
 struct Particle{
     float3 position;
+    float coffeeStain;
     float3 velocity;
     float3x3 C; // 速度勾配
     float3x3 F; // 変形勾配
@@ -30,6 +31,7 @@ float _Dt;
 float _AreaSize;
 float _ContainerRadius;
 float _FrictionSensitivity; // 摩擦の効き具合
+float _CoffeeStainRate;
 float _BulkModulus; // 体積弾性率
 float _ShearModulus; // せん断弾性率
 float _YieldStress; // 降伏応力
@@ -224,6 +226,9 @@ void G2P (uint3 id : SV_DispatchThreadID)
     if (p.position.y < 0) { p.position.y = 0; p.velocity.y = 0; }
     if (p.position.y > _AreaSize) {p.position.y = _AreaSize; p.velocity.y = 0; }
 
+    float coffeeContact = 1 - saturate(p.position.y / _Dx);
+    p.coffeeStain = saturate(p.coffeeStain + coffeeContact * _CoffeeStainRate * _Dt);
+
     // 円柱の側面
     float2 centerAxis = float2(_AreaSize, _AreaSize) * 0.5;
     float2 fromCenterAxis = p.position.xz - centerAxis;
@@ -324,7 +329,7 @@ void DrawToGrid (uint3 id : SV_DispatchThreadID)
     if (any(id >= (uint3)_PaintTexResolution)) return;
 
     if (!_IsElasticPhase) {
-        _Paint[id] = half4(1, 1, 1, 1);
+        _Paint[id] = 0;
         return;
     }
 
@@ -339,13 +344,13 @@ void DrawToGrid (uint3 id : SV_DispatchThreadID)
     float3 offset = thisVoxelRef - (prev + t * ab);
 
     if (sq(offset) <= sq(_BrushRadius))
-    _Paint[id] = _BrushColor;
+        _Paint[id] = half4(_BrushColor.rgb, 1);
 }
 
 [numthreads(8,8,8)]
-void SetWhiteToDrawTexture (uint3 id : SV_DispatchThreadID)
+void ClearPaintTexture (uint3 id : SV_DispatchThreadID)
 {
     if (any(id >= (uint3)_PaintTexResolution)) return;
 
-    _Paint[id] = half4(1, 1, 1, 1);
+    _Paint[id] = 0;
 }

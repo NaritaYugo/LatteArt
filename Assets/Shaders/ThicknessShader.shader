@@ -17,6 +17,8 @@ Shader "Ssfr/ThicknessShader"
 
         Pass
         {
+            Tags { "LightMode" = "FoamParticle" }
+
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
@@ -26,6 +28,7 @@ Shader "Ssfr/ThicknessShader"
 
             struct Particle{
                 float3 position;
+                float coffeeStain;
                 float3 velocity;
                 float3x3 C;
                 float3x3 F;
@@ -42,6 +45,7 @@ Shader "Ssfr/ThicknessShader"
             {
                 float4 position : SV_POSITION;
                 float2 uv : TEXCOORD0;
+                nointerpolation float coffeeStain : TEXCOORD1;
             };
 
             // 粒子の位置・速度データの受け取り
@@ -70,11 +74,12 @@ Shader "Ssfr/ThicknessShader"
                 OUT.position = TransformWViewToHClip(viewPos);
 
                 OUT.uv = IN.positionOS.xy + 0.5;
+                OUT.coffeeStain = p.coffeeStain;
 
                 return OUT;
             }
 
-            float frag(Varyings IN) : SV_Target
+            float2 frag(Varyings IN) : SV_Target
             {
                 float r = length(IN.uv - float2(0.5, 0.5));
                 if (r > 0.5) discard;
@@ -82,7 +87,8 @@ Shader "Ssfr/ThicknessShader"
                 float2 coord = 2 * IN.uv - 1;
 
                 float r2 = dot(coord, coord);
-                return sqrt(max(0, 1 - r2)); // 厚みを合計
+                float thickness = sqrt(max(0, 1 - r2));
+                return float2(thickness, thickness * IN.coffeeStain);
             }
             
             ENDHLSL

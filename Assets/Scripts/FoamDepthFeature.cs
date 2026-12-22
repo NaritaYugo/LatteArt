@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.Rendering.RenderGraphModule;
@@ -121,9 +122,9 @@ public class FoamDepthFeature : ScriptableRendererFeature
             var depthTempTex = CreateTexture("FoamDepthTemp", 2);
             var depthSmoothedTex = CreateTexture("FoamDepthSmoothed", 2);
 
-            var thicknessRawTex = CreateTexture("FoamThicknessRaw", 2, new Color(0, 0, 0, 0));
-            var thicknessTempTex = CreateTexture("FoamThicknessTemp", 2);
-            var thicknessSmoothedTex = CreateTexture("FoamThicknessSmoothed", 2);
+            var thicknessRawTex = CreateTexture("FoamThicknessRaw", 2, Color.clear, GraphicsFormat.R32G32_SFloat);
+            var thicknessTempTex = CreateTexture("FoamThicknessTemp", 2, format: GraphicsFormat.R32G32_SFloat);
+            var thicknessSmoothedTex = CreateTexture("FoamThicknessSmoothed", 2, format: GraphicsFormat.R32G32_SFloat);
 
             // 粒子の深度を書く
             using (var builder = renderGraph.AddRasterRenderPass<Buf2TexData>("DepthPass", out var passData))
@@ -203,12 +204,13 @@ public class FoamDepthFeature : ScriptableRendererFeature
                 });
             }
 
-            TextureHandle CreateTexture(string name, int cellSize, Color? clearColor = null)
+            TextureHandle CreateTexture(string name, int cellSize, Color? clearColor = null,
+                GraphicsFormat format = GraphicsFormat.R32_SFloat)
             {
                 var desc = new TextureDesc(cameraData.cameraTargetDescriptor)
                 {
                     name = name,
-                    colorFormat = UnityEngine.Experimental.Rendering.GraphicsFormat.R32_SFloat,
+                    colorFormat = format,
                     msaaSamples = MSAASamples.None,
                     bindTextureMS = false,
                     clearBuffer = clearColor != null,

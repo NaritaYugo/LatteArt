@@ -13,6 +13,7 @@ public class MpmManager : MonoBehaviour
 
     public struct Particle {
         public Vector3 position;
+        public float coffeeStain;
         public Vector3 velocity;
         public Vector3 C1, C2, C3;
         public Vector3 F1, F2, F3;
@@ -34,7 +35,7 @@ public class MpmManager : MonoBehaviour
     private int activeParticles;
     private uint[] args;
     private int ClearGrid, P2G, UpdateGrid, G2P, BeginPaint, DrawToGrid,
-        ClearPaintGrid, DeltaPosP2G, NormalizeDeltaPos, SaveCurrHitOnRefCoord, SetWhiteToDrawTexture;
+        ClearPaintGrid, DeltaPosP2G, NormalizeDeltaPos, SaveCurrHitOnRefCoord, ClearPaintTexture;
     private ComputeBuffer particles, fixedPosition, argsBuffer, hitRefA, hitRefB;
     private RenderTexture scaledMomentumX, scaledMomentumY, scaledMomentumZ, scaledMass, velocity,
         scaledDeltaPosX, scaledDeltaPosY, scaledDeltaPosZ, scaledDeltaPosWeight, deltaPos;
@@ -58,7 +59,7 @@ public class MpmManager : MonoBehaviour
         NormalizeDeltaPos = cs.FindKernel("NormalizeDeltaPos");
         SaveCurrHitOnRefCoord = cs.FindKernel("SaveCurrHitOnRefCoord");
         DrawToGrid = cs.FindKernel("DrawToGrid");
-        SetWhiteToDrawTexture = cs.FindKernel("SetWhiteToDrawTexture");
+        ClearPaintTexture = cs.FindKernel("ClearPaintTexture");
 
         cs.SetInt("_ActiveParticles", activeParticles);
 
@@ -84,8 +85,8 @@ public class MpmManager : MonoBehaviour
 
         setting.SetToComputeShader(cs);
 
-        cs.SetTexture(SetWhiteToDrawTexture, "_Paint", paint);
-        Run3D(SetWhiteToDrawTexture, setting.paintResolution);
+        cs.SetTexture(ClearPaintTexture, "_Paint", paint);
+        Run3D(ClearPaintTexture, setting.paintResolution);
     }
 
     RenderTexture CreateRT(int size, RenderTextureFormat renderTextureFormat)
@@ -260,8 +261,8 @@ public class MpmManager : MonoBehaviour
 
         cs.SetInt("_IsElasticPhase", 0);
 
-        cs.SetTexture(SetWhiteToDrawTexture, "_Paint", paint);
-        Run3D(SetWhiteToDrawTexture, setting.paintResolution);
+        cs.SetTexture(ClearPaintTexture, "_Paint", paint);
+        Run3D(ClearPaintTexture, setting.paintResolution);
     }
 
     void SetScaledTextures(int kernelID)
