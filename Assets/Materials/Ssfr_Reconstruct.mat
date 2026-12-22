@@ -26,7 +26,7 @@ Material:
     m_Ints: []
     m_Floats: []
     m_Colors:
-    - _CoffeeStainColor: {r: 0.7584905, g: 0.5443141, b: 0.3420363, a: 1}
-    - _CreamColor: {r: 1, g: 1, b: 1, a: 1}
+    - _CoffeeStainColor: {r: 0.75686276, g: 0.6198901, b: 0.3411765, a: 1}
+    - _CreamColor: {r: 0.97735846, g: 0.9623147, b: 0.92019224, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

@@ -2,14 +2,13 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using System.Runtime.InteropServices;
 using UnityEngine.Rendering;
-using Unity.Collections;
 
 public class FoamInteraction : MonoBehaviour
 {
     public GraphicsBuffer rayCastBuffer;
+    [SerializeField] private FixedResolutionView view;
     
     private Camera mainCamera;
-    private Vector2 prevMousePosY0Plane;
     private Vector2 mousePosY0Plane;
     private Vector2 mousePosFoamPlane;
     private float currFoamHeight;
@@ -23,11 +22,15 @@ public class FoamInteraction : MonoBehaviour
     private bool hasFoamPlaneHit;
     private bool hasY0Hit;
     private bool waitingAsync;
+    private bool hasMouseUV;
+    private Vector2Int windowSize;
+    private int viewVersion;
 
     void Awake()
     {
         mainCamera = Camera.main;
-        rayCastBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, Marshal.SizeOf(typeof(Vector4)));
+        rayCastBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 2, Marshal.SizeOf(typeof(Vector4)));
+        rayCastBuffer.SetData(new Vector4[2]);
     }
 
     public class MouseData
@@ -61,67 +64,71 @@ public class FoamInteraction : MonoBehaviour
     public bool TryGetFoamHit(out Vector3 _foamHitWS)
     {
         _foamHitWS = new();
-        if (!hasFoamHit) return false;
+        if (!hasMouseUV || !hasFoamHit) return false;
         _foamHitWS = foamHitWS;
         return true;
     }
 
-    public bool TryGetMouseUV(out Vector2 mousePosVpS)
+    public bool TryGetMouseUV(out Vector2 mousePosVpS, out int version)
     {
-        mousePosVpS = new ();
-        if (Mouse.current == null) return false;
-
         mousePosVpS = mouseUV;
-        return true;
+        version = viewVersion;
+        return hasMouseUV;
     }
 
     void Update()
     {
-        if (Mouse.current == null) return;
+        var mouse = Mouse.current;
+        var currentSize = new Vector2Int(Screen.width, Screen.height);
+        bool resized = windowSize != currentSize;
+        if (resized)
+        {
+            windowSize = currentSize;
+            Canvas.ForceUpdateCanvases();
+        }
+
+        bool wasInside = hasMouseUV;
+        hasMouseUV = mouse != null && view.TryGetViewportPoint(mouse.position.ReadValue(), out mouseUV);
+        bool resetPointer = resized || wasInside != hasMouseUV;
+        if (resetPointer)
+        {
+            ++viewVersion;
+            hasFoamHit = false;
+        }
+
+        if (!hasMouseUV)
+        {
+            hasY0Hit = false;
+            hasFoamPlaneHit = false;
+            mouseVelY0Plane = Vector2.zero;
+            return;
+        }
 
         if (!waitingAsync) {
             AsyncGPUReadback.Request(rayCastBuffer, OnCompleteReadBack);
             waitingAsync = true;
         }
 
-        mouseUV = mainCamera.ScreenToViewportPoint(Mouse.current.position.ReadValue());
+        isRightButtonPressed = mouse.rightButton.isPressed;
+        wasRightPressedThisFrame = mouse.rightButton.wasPressedThisFrame;
+        isLeftButtonPressed = mouse.leftButton.isPressed;
+        if (wasRightPressedThisFrame || !wasInside)
+            currFoamHeight = hasFoamHit ? foamHitWS.y : 0f;
 
-        if (Mouse.current.leftButton.isPressed)
-        {
-            if (Mouse.current.leftButton.wasPressedThisFrame)
-            {
-                mouseVelY0Plane = Vector2.zero;
-            } else {
-                mouseVelY0Plane = (mousePosY0Plane - prevMousePosY0Plane) / Time.deltaTime;
-            }
-
-            prevMousePosY0Plane = mousePosY0Plane;
-        }
-
-        if (Mouse.current.leftButton.wasReleasedThisFrame)
-        {
-            mouseVelY0Plane = Vector2.zero;
-        }
-
-        if (Mouse.current.rightButton.wasPressedThisFrame)
-        {
-            currFoamHeight = hasY0Hit ? foamHitWS.y : 0; // クリック時の高さを保存
-        }
-
-        isRightButtonPressed = Mouse.current.rightButton.isPressed;
-        wasRightPressedThisFrame = Mouse.current.rightButton.wasPressedThisFrame;
-        isLeftButtonPressed = Mouse.current.leftButton.isPressed;
-
-        hasY0Hit = RayCastToXZPlane(0f, out mousePosY0Plane);
-        hasFoamPlaneHit = RayCastToXZPlane(currFoamHeight, out mousePosFoamPlane);
+        Ray ray = mainCamera.ViewportPointToRay(mouseUV);
+        Vector2 prevMousePos = mousePosY0Plane;
+        bool hadY0Hit = hasY0Hit;
+        hasY0Hit = RayCastToXZPlane(ray, 0f, out mousePosY0Plane);
+        hasFoamPlaneHit = RayCastToXZPlane(ray, currFoamHeight, out mousePosFoamPlane);
+        mouseVelY0Plane = !resetPointer && hadY0Hit && hasY0Hit && isLeftButtonPressed &&
+                          !mouse.leftButton.wasPressedThisFrame && Time.deltaTime > 0f
+            ? (mousePosY0Plane - prevMousePos) / Time.deltaTime
+            : Vector2.zero;
     }
 
-    private bool RayCastToXZPlane(float height, out Vector2 mousePos)
+    private static bool RayCastToXZPlane(Ray ray, float height, out Vector2 mousePos)
     {
         mousePos = Vector2.zero;
-        Vector2 screenPosition = Mouse.current.position.ReadValue();
-        Ray ray = mainCamera.ScreenPointToRay(screenPosition);
-
         Plane plane = new(Vector3.up, new Vector3(0, height, 0));
 
         if (plane.Raycast(ray, out float enter))
@@ -136,9 +143,10 @@ public class FoamInteraction : MonoBehaviour
     void OnCompleteReadBack(AsyncGPUReadbackRequest request)
     {
         waitingAsync = false;
-        if (request.hasError) return;
+        if (request.hasError || !hasMouseUV) return;
 
-        NativeArray<Vector4> data = request.GetData<Vector4>();
+        var data = request.GetData<Vector4>();
+        if (data[1].x != viewVersion) return;
         foamHitWS = data[0];
         hasFoamHit = data[0].w > 0.5;
     }

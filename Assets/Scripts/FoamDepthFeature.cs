@@ -105,12 +105,13 @@ public class FoamDepthFeature : ScriptableRendererFeature
             public ComputeShader shader;
             public float farClip;
             public Vector2 mouseUV;
+            public int viewVersion;
         }
 
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
         {
             if (!binding.MpmManager.TryGetDrawData(out drawData)) return;
-            hasMouseUV = binding.FoamInteraction.TryGetMouseUV(out mouseUV);
+            hasMouseUV = binding.FoamInteraction.TryGetMouseUV(out mouseUV, out int viewVersion);
 
             UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
             UniversalResourceData resourceData = frameData.Get<UniversalResourceData>();
@@ -171,6 +172,7 @@ public class FoamDepthFeature : ScriptableRendererFeature
                 passData.shader = rayCastShader;
                 passData.farClip = farClip;
                 passData.mouseUV = mouseUV;
+                passData.viewVersion = viewVersion;
 
                 builder.UseTexture(passData.source, AccessFlags.Read);
                 builder.UseBuffer(passData.destination, AccessFlags.Write);
@@ -257,6 +259,7 @@ public class FoamDepthFeature : ScriptableRendererFeature
         {
             int kernel = data.shader.FindKernel("Main");
             context.cmd.SetComputeFloatParams(data.shader, "_MouseUV", data.mouseUV.x, data.mouseUV.y);
+            context.cmd.SetComputeIntParam(data.shader, "_ViewVersion", data.viewVersion);
             context.cmd.SetComputeFloatParam(data.shader, "_FarClip", data.farClip);
             context.cmd.SetComputeTextureParam(data.shader, kernel, "_Depth", data.source);
             context.cmd.SetComputeBufferParam(data.shader, kernel, "_Output", data.destination);
